@@ -1,0 +1,6 @@
+{
+  "name": "Asseerah — Listen & Reflect",
+  "description": "A quiet place to listen, reflect, and return to what matters.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
