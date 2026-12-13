@@ -1,4 +1,5 @@
 import { registerSW } from "virtual:pwa-register";
+import { LESSON_SUMMARIES } from "./summaries.js";
 
 const AUDIO_BASE = "https://seerah-worker.1dark2006darkaoui.workers.dev/";
 const PROGRESS_STORAGE_KEY = "asseerah_audio_progress";
@@ -172,6 +173,7 @@ const progressMap = loadProgressMap();
 const durationMap = loadDurationMap();
 const completedTracks = loadFilenameSet(COMPLETED_STORAGE_KEY);
 const favorites = loadFilenameSet(FAVORITES_STORAGE_KEY);
+const expandedTracks = new Set();
 
 let currentTrackIndex = -1;
 let favoritesOnly = false;
@@ -440,13 +442,95 @@ function updatePlayerFavorite() {
   playerFavorite.title = isFavorite ? "Remove from favorites" : "Add to favorites";
 }
 
+function escapeHTML(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildSummaryHTML(track) {
+  const summary = LESSON_SUMMARIES[track.filename];
+  if (!summary) {
+    return `
+      <div class="summary-header">
+        <div class="summary-kicker">عن الدرس</div>
+        <h3 class="summary-full-title">${escapeHTML(track.title)}</h3>
+      </div>`;
+  }
+
+  const sectionsHTML = (summary.sections ?? [])
+    .map((section) => {
+      const itemsHTML = (section.items ?? [])
+        .map((item) => {
+          const subitemsHTML = item.subitems?.length
+            ? `<ul class="summary-subpoints">${item.subitems
+                .map((sub) => `<li>${escapeHTML(sub)}</li>`)
+                .join("")}</ul>`
+            : "";
+          return `
+            <li>
+              <span class="summary-point-label">${escapeHTML(item.label)}:</span>
+              <span>${escapeHTML(item.text)}</span>
+              ${subitemsHTML}
+            </li>`;
+        })
+        .join("");
+
+      return `
+        <div class="summary-section">
+          <h4 class="summary-section-title">${escapeHTML(section.title)}</h4>
+          <ul class="summary-points">${itemsHTML}</ul>
+        </div>`;
+    })
+    .join("");
+
+  const closingHTML = summary.closing
+    ? `<p class="summary-closing">${escapeHTML(summary.closing)}</p>`
+    : "";
+
+  return `
+    <div class="summary-header">
+      <div class="summary-kicker">عن الدرس <span aria-hidden="true">·</span> ${escapeHTML(summary.lessonLabel)}</div>
+      <h3 class="summary-full-title">${escapeHTML(summary.fullTitle)}</h3>
+    </div>
+    <p class="summary-intro">${escapeHTML(summary.intro)}</p>
+    <div class="summary-sections">${sectionsHTML}</div>
+    ${closingHTML}`;
+}
+
+function toggleLessonSummary(index) {
+  const track = tracks[index];
+  if (!track) return;
+
+  const isExpanding = !expandedTracks.has(track.filename);
+  if (isExpanding) expandedTracks.add(track.filename);
+  else expandedTracks.delete(track.filename);
+
+  const row = list.querySelector(`.track-row[data-track-index="${index}"]`);
+  if (!row) return;
+
+  row.classList.toggle("is-expanded", isExpanding);
+  const toggleBtn = row.querySelector("button[data-action='summary']");
+  if (toggleBtn) {
+    toggleBtn.setAttribute("aria-expanded", String(isExpanding));
+  }
+  const panel = row.querySelector(".lesson-summary-panel");
+  if (panel) {
+    panel.hidden = !isExpanding;
+  }
+}
+
 function renderTracks() {
   const query = search.value.trim().toLowerCase();
   const visibleTracks = tracks
     .map((track, index) => ({ ...track, index }))
     .filter(({ title, number, filename }) => {
-      const matchesSearch = `${number} ${title}`.toLowerCase().includes(query);
-      return matchesSearch && (!favoritesOnly || favorites.has(filename));
+      const summary = LESSON_SUMMARIES[filename];
+      const searchable = `${number} ${title} ${summary?.fullTitle ?? ""}`.toLowerCase();
+      return searchable.includes(query) && (!favoritesOnly || favorites.has(filename));
     });
 
   list.replaceChildren(
@@ -459,9 +543,11 @@ function renderTracks() {
       const percent = getTrackRingPercent(track.filename);
       const offset = RING_CIRCUMFERENCE * (1 - percent / 100);
       const isFav = favorites.has(track.filename);
+      const isExpanded = expandedTracks.has(track.filename);
       const trackIsPlaying = track.index === currentTrackIndex && isPlaying;
+      const summaryId = `lesson-summary-${track.index}`;
 
-      row.className = `track-row${track.index === currentTrackIndex ? " current" : ""}${hasProgress ? " has-progress" : ""}${isCompleted ? " is-completed" : ""}`;
+      row.className = `track-row${track.index === currentTrackIndex ? " current" : ""}${hasProgress ? " has-progress" : ""}${isCompleted ? " is-completed" : ""}${isExpanded ? " is-expanded" : ""}`;
       row.tabIndex = 0;
       row.setAttribute("aria-label", `Play ${track.title}`);
       row.dataset.trackIndex = String(track.index);
@@ -473,42 +559,58 @@ function renderTracks() {
             <path class="track-dune-ridge" d="M116 0 C 98 20, 134 36, 108 58 C 94 70, 114 76, 106 80 L 122 80 C 132 72, 112 64, 128 48 C 148 28, 118 14, 132 0 Z" />
           </svg>
         </div>
-        <div class="track-name-cell">
-          <div class="cover-art" aria-hidden="true"><span>${track.number}</span></div>
-          <div class="track-title-group">
-            <div class="track-title" dir="auto">${track.title}</div>
-            <div class="track-progress-row">
-              <span class="track-progress-meta" data-progress-meta>${formatProgressLabel(savedSeconds, totalSeconds, isCompleted)}</span>
-              <button class="row-reset" type="button" data-action="reset" aria-label="Reset progress for ${track.title}" title="Reset progress to 0%">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
-              </button>
+        <div class="track-row-main">
+          <div class="track-name-cell">
+            <div class="cover-art" aria-hidden="true"><span>${track.number}</span></div>
+            <div class="track-title-group">
+              <div class="track-title" dir="auto">${escapeHTML(track.title)}</div>
+              <div class="track-progress-row">
+                <span class="track-progress-meta" data-progress-meta>${formatProgressLabel(savedSeconds, totalSeconds, isCompleted)}</span>
+                <button class="row-reset" type="button" data-action="reset" aria-label="Reset progress for ${escapeHTML(track.title)}" title="Reset progress to 0%">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
+                </button>
+              </div>
             </div>
           </div>
+          <span class="track-actions">
+            <button
+              class="lesson-toggle"
+              type="button"
+              data-action="summary"
+              aria-expanded="${isExpanded}"
+              aria-controls="${summaryId}"
+              title="عن الدرس"
+            >
+              <span dir="rtl" lang="ar">عن الدرس</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            <button class="icon-button${isFav ? " is-favorite" : ""}" type="button" data-action="favorite" aria-label="${isFav ? "Remove from" : "Add to"} favorites" title="${isFav ? "Remove from" : "Add to"} favorites">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.1-8.8 10-8.8 10s-8.8-4.9-8.8-10a4.7 4.7 0 0 1 8.8-2.3 4.7 4.7 0 0 1 8.8 2.3Z" /></svg>
+            </button>
+            <div class="progress-ring" aria-label="${percent}% listened">
+              <svg viewBox="0 0 40 40" aria-hidden="true">
+                <circle class="progress-ring-bg" cx="20" cy="20" r="${RING_RADIUS}" />
+                <circle
+                  class="progress-ring-fill"
+                  data-ring-fill
+                  cx="20"
+                  cy="20"
+                  r="${RING_RADIUS}"
+                  stroke-dasharray="${RING_CIRCUMFERENCE}"
+                  stroke-dashoffset="${offset}"
+                />
+              </svg>
+              <span class="progress-ring-label" data-ring-label>${percent}%</span>
+            </div>
+            <button class="row-play${trackIsPlaying ? " is-playing" : ""}" type="button" data-action="play" aria-label="${trackIsPlaying ? "Pause" : "Play"} ${escapeHTML(track.title)}" title="${trackIsPlaying ? "Pause" : "Play"} track">
+              <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" /></svg>
+              <svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zM15 5h3v14h-3z" /></svg>
+            </button>
+          </span>
         </div>
-        <span class="track-actions">
-          <button class="icon-button${isFav ? " is-favorite" : ""}" type="button" data-action="favorite" aria-label="${isFav ? "Remove from" : "Add to"} favorites" title="${isFav ? "Remove from" : "Add to"} favorites">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.1-8.8 10-8.8 10s-8.8-4.9-8.8-10a4.7 4.7 0 0 1 8.8-2.3 4.7 4.7 0 0 1 8.8 2.3Z" /></svg>
-          </button>
-          <div class="progress-ring" aria-label="${percent}% listened">
-            <svg viewBox="0 0 40 40" aria-hidden="true">
-              <circle class="progress-ring-bg" cx="20" cy="20" r="${RING_RADIUS}" />
-              <circle
-                class="progress-ring-fill"
-                data-ring-fill
-                cx="20"
-                cy="20"
-                r="${RING_RADIUS}"
-                stroke-dasharray="${RING_CIRCUMFERENCE}"
-                stroke-dashoffset="${offset}"
-              />
-            </svg>
-            <span class="progress-ring-label" data-ring-label>${percent}%</span>
-          </div>
-          <button class="row-play${trackIsPlaying ? " is-playing" : ""}" type="button" data-action="play" aria-label="${trackIsPlaying ? "Pause" : "Play"} ${track.title}" title="${trackIsPlaying ? "Pause" : "Play"} track">
-            <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" /></svg>
-            <svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zM15 5h3v14h-3z" /></svg>
-          </button>
-        </span>`;
+        <div class="lesson-summary-panel" id="${summaryId}" dir="rtl" lang="ar" ${isExpanded ? "" : "hidden"}>
+          ${buildSummaryHTML(track)}
+        </div>`;
       return row;
     })
   );
@@ -726,6 +828,13 @@ list.addEventListener("click", (event) => {
   if (!row) return;
   const index = Number(row.dataset.trackIndex);
 
+  if (event.target.closest("button[data-action='summary']")) {
+    toggleLessonSummary(index);
+    return;
+  }
+  if (event.target.closest(".lesson-summary-panel")) {
+    return;
+  }
   if (event.target.closest("button[data-action='reset']")) {
     resetTrackProgress(index);
     return;
@@ -743,7 +852,13 @@ list.addEventListener("click", (event) => {
 });
 
 list.addEventListener("keydown", (event) => {
-  if (event.target.closest("button") || (event.key !== "Enter" && event.key !== " ")) return;
+  if (
+    event.target.closest("button") ||
+    event.target.closest(".lesson-summary-panel") ||
+    (event.key !== "Enter" && event.key !== " ")
+  ) {
+    return;
+  }
   const row = event.target.closest(".track-row");
   if (!row) return;
   event.preventDefault();
