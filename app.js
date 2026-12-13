@@ -327,7 +327,7 @@ function updateTimelineUI(currentSeconds, durationSeconds) {
   const percent = safeDuration > 0 ? Math.min(100, (safeCurrent / safeDuration) * 100) : 0;
 
   waveform.setAttribute("aria-valuenow", String(Math.round(percent)));
-  waveform.setAttribute("aria-valuetext", `${formatTime(safeCurrent)} of ${formatTime(safeDuration)}`);
+  waveform.setAttribute("aria-valuetext", `${formatTime(safeCurrent)} من ${formatTime(safeDuration)}`);
 
   const totalBars = waveformBars.length;
   for (let i = 0; i < totalBars; i += 1) {
@@ -350,12 +350,12 @@ function getTrackRingPercent(filename) {
 }
 
 function formatProgressLabel(savedSeconds, totalSeconds, isCompleted) {
-  if (isCompleted) return "Completed";
+  if (isCompleted) return "مكتمل";
   if (savedSeconds <= 0) return "";
   if (totalSeconds > 0) {
-    return `${formatTime(savedSeconds)} / ${formatTime(totalSeconds)}`;
+    return `${formatTime(savedSeconds)} من ${formatTime(totalSeconds)}`;
   }
-  return `Resume at ${formatTime(savedSeconds)}`;
+  return `استئناف عند ${formatTime(savedSeconds)}`;
 }
 
 function updateTrackRowProgressUI(index) {
@@ -407,18 +407,18 @@ function setMessage(text, durationMs = 5000) {
 function setPlaybackState(playing) {
   isPlaying = playing;
   player.classList.toggle("is-playing", playing);
-  playButton.setAttribute("aria-label", playing ? "Pause" : "Play");
-  playButton.title = playing ? "Pause" : "Play";
+  playButton.setAttribute("aria-label", playing ? "إيقاف مؤقت" : "تشغيل");
+  playButton.title = playing ? "إيقاف مؤقت" : "تشغيل";
 
   list.querySelectorAll(".row-play").forEach((button) => {
     const row = button.closest(".track-row");
     if (!row) return;
     const index = Number(row.dataset.trackIndex);
     const isCurrentTrackPlaying = index === currentTrackIndex && playing;
-    const title = tracks[index]?.title ?? "track";
+    const title = tracks[index]?.title ?? "الدرس";
     button.classList.toggle("is-playing", isCurrentTrackPlaying);
-    button.setAttribute("aria-label", `${isCurrentTrackPlaying ? "Pause" : "Play"} ${title}`);
-    button.title = isCurrentTrackPlaying ? "Pause track" : "Play track";
+    button.setAttribute("aria-label", `${isCurrentTrackPlaying ? "إيقاف مؤقت لـ" : "تشغيل"} ${title}`);
+    button.title = isCurrentTrackPlaying ? "إيقاف مؤقت للدرس" : "تشغيل الدرس";
   });
 }
 
@@ -426,20 +426,20 @@ function handlePlaybackError() {
   setPlaybackState(false);
   const errorCode = audio.error?.code;
   const errorMessages = {
-    1: "Audio playback was interrupted.",
-    2: "The audio server couldn't be reached. Check your connection and try again.",
-    3: "This audio file couldn't be decoded.",
-    4: "This track isn't available at the supplied audio URL.",
+    1: "تمت مقاطعة تشغيل الصوت.",
+    2: "تعذر الوصول إلى خادم الصوت. تحقّق من اتصالك وحاول مرة أخرى.",
+    3: "تعذر فك تشفير هذا الملف الصوتي.",
+    4: "هذا الدرس غير متاح عبر رابط الصوت الحالي.",
   };
-  setMessage(errorMessages[errorCode] ?? "Couldn't start audio playback. Please try again.");
+  setMessage(errorMessages[errorCode] ?? "تعذر بدء تشغيل الصوت. يرجى المحاولة مرة أخرى.");
 }
 
 function updatePlayerFavorite() {
   const track = tracks[currentTrackIndex];
   const isFavorite = track ? favorites.has(track.filename) : false;
   playerFavorite.classList.toggle("is-favorite", isFavorite);
-  playerFavorite.setAttribute("aria-label", isFavorite ? "Remove from favorites" : "Add to favorites");
-  playerFavorite.title = isFavorite ? "Remove from favorites" : "Add to favorites";
+  playerFavorite.setAttribute("aria-label", isFavorite ? "إزالة من المفضلة" : "إضافة إلى المفضلة");
+  playerFavorite.title = isFavorite ? "إزالة من المفضلة" : "إضافة إلى المفضلة";
 }
 
 function escapeHTML(value) {
@@ -549,7 +549,7 @@ function renderTracks() {
 
       row.className = `track-row${track.index === currentTrackIndex ? " current" : ""}${hasProgress ? " has-progress" : ""}${isCompleted ? " is-completed" : ""}${isExpanded ? " is-expanded" : ""}`;
       row.tabIndex = 0;
-      row.setAttribute("aria-label", `Play ${track.title}`);
+      row.setAttribute("aria-label", `تشغيل ${track.title}`);
       row.dataset.trackIndex = String(track.index);
 
       row.innerHTML = `
@@ -566,7 +566,7 @@ function renderTracks() {
               <div class="track-title" dir="auto">${escapeHTML(track.title)}</div>
               <div class="track-progress-row">
                 <span class="track-progress-meta" data-progress-meta>${formatProgressLabel(savedSeconds, totalSeconds, isCompleted)}</span>
-                <button class="row-reset" type="button" data-action="reset" aria-label="Reset progress for ${escapeHTML(track.title)}" title="Reset progress to 0%">
+                <button class="row-reset" type="button" data-action="reset" aria-label="إعادة تعيين تقدم ${escapeHTML(track.title)}" title="إعادة التعيين إلى 0%">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
                 </button>
               </div>
@@ -584,10 +584,10 @@ function renderTracks() {
               <span dir="rtl" lang="ar">عن الدرس</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </button>
-            <button class="icon-button${isFav ? " is-favorite" : ""}" type="button" data-action="favorite" aria-label="${isFav ? "Remove from" : "Add to"} favorites" title="${isFav ? "Remove from" : "Add to"} favorites">
+            <button class="icon-button${isFav ? " is-favorite" : ""}" type="button" data-action="favorite" aria-label="${isFav ? "إزالة من المفضلة" : "إضافة إلى المفضلة"}" title="${isFav ? "إزالة من المفضلة" : "إضافة إلى المفضلة"}">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.1-8.8 10-8.8 10s-8.8-4.9-8.8-10a4.7 4.7 0 0 1 8.8-2.3 4.7 4.7 0 0 1 8.8 2.3Z" /></svg>
             </button>
-            <div class="progress-ring" aria-label="${percent}% listened">
+            <div class="progress-ring" aria-label="تم الاستماع إلى ${percent}%">
               <svg viewBox="0 0 40 40" aria-hidden="true">
                 <circle class="progress-ring-bg" cx="20" cy="20" r="${RING_RADIUS}" />
                 <circle
@@ -602,7 +602,7 @@ function renderTracks() {
               </svg>
               <span class="progress-ring-label" data-ring-label>${percent}%</span>
             </div>
-            <button class="row-play${trackIsPlaying ? " is-playing" : ""}" type="button" data-action="play" aria-label="${trackIsPlaying ? "Pause" : "Play"} ${escapeHTML(track.title)}" title="${trackIsPlaying ? "Pause" : "Play"} track">
+            <button class="row-play${trackIsPlaying ? " is-playing" : ""}" type="button" data-action="play" aria-label="${trackIsPlaying ? "إيقاف مؤقت لـ" : "تشغيل"} ${escapeHTML(track.title)}" title="${trackIsPlaying ? "إيقاف مؤقت للدرس" : "تشغيل الدرس"}">
               <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" /></svg>
               <svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zM15 5h3v14h-3z" /></svg>
             </button>
@@ -617,8 +617,8 @@ function renderTracks() {
 
   if (visibleTracks.length === 0) {
     emptyState.textContent = favoritesOnly && !query
-      ? "No favorite tracks yet."
-      : "No tracks match your search.";
+      ? "لا توجد دروس في المفضلة بعد."
+      : "لا توجد دروس مطابقة لبحثك.";
     emptyState.hidden = false;
   } else {
     emptyState.hidden = true;
@@ -680,7 +680,7 @@ function selectTrack(index, autoplay = true) {
 
   setPlaybackState(false);
   playerTitle.textContent = track.title;
-  playerCollection.textContent = "Asseerah audio series";
+  playerCollection.textContent = "سلسلة السيرة النبوية الصوتية";
   updateTimelineUI(savedSeconds, cachedDuration);
   updatePlayerFavorite();
   renderTracks();
@@ -714,7 +714,7 @@ function resetTrackProgress(index) {
   }
 
   updateTrackRowProgressUI(index);
-  setMessage("Track progress reset to 0%.", 3000);
+  setMessage("تمت إعادة تعيين تقدم الدرس إلى 0%.", 3000);
 }
 
 function toggleFavorite(index) {
@@ -755,7 +755,7 @@ function showTracks(favoritesView) {
   favoritesOnly = favoritesView;
   favoritesNav.classList.toggle("active", favoritesView);
   listenNav.classList.toggle("active", !favoritesView);
-  breadcrumbView.textContent = favoritesView ? "FAVORITES" : "LISTEN";
+  breadcrumbView.textContent = favoritesView ? "المفضلة" : "الاستماع";
   search.value = "";
   renderTracks();
 }
@@ -1007,20 +1007,20 @@ function isIOSDevice() {
 
 function openInstallGuide() {
   const ios = isIOSDevice();
-  installModalTitle.textContent = ios ? "Install on iPhone / iPad" : "Install Asseerah App";
+  installModalTitle.textContent = ios ? "التثبيت على iPhone / iPad" : "تثبيت تطبيق السيرة";
   installModalDescription.textContent = ios
-    ? "Save Asseerah directly to your Home Screen using Safari:"
-    : "You can install Asseerah as a standalone app from your browser:";
+    ? "احفظ تطبيق السيرة مباشرة على الشاشة الرئيسية عبر متصفح سفاري:"
+    : "يمكنك تثبيت السيرة كتطبيق مستقل من خلال متصفحك:";
   const steps = ios
     ? [
-        "Open this page in Safari.",
-        "Tap the Share button in the Safari toolbar.",
-        "Scroll down and tap Add to Home Screen.",
+        "افتح هذه الصفحة في متصفح سفاري (Safari).",
+        "اضغط على زر المشاركة في شريط سفاري.",
+        "مرّر للأسفل واختر «إضافة إلى الصفحة الرئيسية».",
       ]
     : [
-        "Open the page in its own browser window (outside embedded preview).",
-        "Click the Install icon in the address bar, or open the browser menu (⋮).",
-        "Choose Install Asseerah / Add to Home Screen.",
+        "افتح الصفحة في نافذة متصفح مستقلة.",
+        "انقر على أيقونة التثبيت في شريط العنوان، أو افتح قائمة المتصفح (⋮).",
+        "اختر «تثبيت السيرة» أو «إضافة إلى الشاشة الرئيسية».",
       ];
 
   installModalSteps.replaceChildren(
@@ -1051,7 +1051,7 @@ window.addEventListener("appinstalled", () => {
   deferredInstallPrompt = null;
   installAppBtn.hidden = true;
   installModal.hidden = true;
-  setMessage("Asseerah installed as an app.", 4000);
+  setMessage("تم تثبيت تطبيق السيرة بنجاح.", 4000);
 });
 
 installAppBtn.addEventListener("click", async () => {
