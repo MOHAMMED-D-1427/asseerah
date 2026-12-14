@@ -98,6 +98,7 @@ button { color: inherit; }
   border-radius: 10px;
   color: var(--muted);
   font-weight: 600;
+  white-space: nowrap;
   text-decoration: none;
   transition: background 160ms ease, color 160ms ease;
 }
@@ -158,18 +159,20 @@ button { color: inherit; }
 
 .install-button {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
   height: 36px;
   padding: 0 14px;
-  border: 1px solid rgba(223, 145, 72, 0.55);
-  border-radius: 999px;
-  background: rgba(223, 145, 72, 0.14);
-  color: var(--text);
+  border: 1px solid var(--orange);
+  border-radius: 10px;
+  background: rgba(223, 145, 72, 0.22);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
+  box-shadow: 0 4px 14px rgba(223, 145, 72, 0.18);
   transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
 }
 .install-button[hidden] { display: none; }
@@ -432,7 +435,8 @@ kbd {
   align-items: center;
   gap: 8px;
 }
-.track-row:not(.has-progress):not(.is-completed) .track-progress-row { display: none; }
+.track-row:not(.has-progress):not(.is-completed):not(.is-downloaded):not(.is-downloading) .track-progress-row { display: none; }
+.track-row:not(.has-progress):not(.is-completed) .row-reset { display: none; }
 
 .track-progress-meta {
   color: var(--muted);
@@ -682,6 +686,64 @@ kbd {
 .icon-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
 .icon-button.is-favorite { color: var(--orange-bright); }
 .icon-button.is-favorite svg { fill: currentColor; }
+
+.row-download {
+  position: relative;
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+}
+.row-download:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
+.row-download:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.row-download svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+}
+.row-download .download-check-icon { display: none; }
+.row-download.is-downloaded {
+  border-color: rgba(223, 145, 72, 0.36);
+  background: rgba(223, 145, 72, 0.14);
+  color: var(--orange-bright);
+}
+.row-download.is-downloaded:hover {
+  border-color: var(--orange);
+  background: rgba(223, 145, 72, 0.24);
+  color: #ffffff;
+}
+.row-download.is-downloaded .download-arrow-icon { display: none; }
+.row-download.is-downloaded .download-check-icon { display: block; }
+.row-download.is-downloading {
+  width: auto;
+  min-width: 44px;
+  padding: 0 9px;
+  border-radius: 10px;
+  border-color: rgba(223, 145, 72, 0.45);
+  background: rgba(223, 145, 72, 0.14);
+  color: var(--orange-bright);
+}
+.row-download.is-downloading svg { display: none; }
+.download-percent-label {
+  display: none;
+  font-family: var(--font-body);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.row-download.is-downloading .download-percent-label { display: inline; }
 
 .empty-state { padding: 30px 0; color: var(--muted); text-align: center; font-size: 13px; }
 
@@ -939,8 +1001,8 @@ input[type="range"]::-moz-range-thumb { width: 11px; height: 11px; border: 2px s
   .brand-mark { width: 26px; height: 26px; font-size: 15px; }
   .sidebar-label, .sidebar-bottom { display: none; }
   .navigation { display: flex; gap: 4px; margin: 0; }
-  .nav-link { min-height: 36px; gap: 7px; padding: 0 10px; font-size: 13px; }
-  .nav-link svg { width: 15px; height: 15px; }
+  .nav-link { min-height: 36px; gap: 5px; padding: 0 8px; font-size: 12.5px; }
+  .nav-link svg { width: 14px; height: 14px; }
   .nav-count { display: none; }
   .nav-link.active { box-shadow: inset 0 -2px var(--orange); }
   .main-content { margin: 0; padding: 0 18px; }

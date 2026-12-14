@@ -1,5 +1,13 @@
 import { registerSW } from "virtual:pwa-register";
 import { LESSON_SUMMARIES } from "./summaries.js";
+import {
+  deleteDownloadedAudio,
+  formatFileSizeArabic,
+  getDownloadedAudioBlob,
+  getDownloadedMetaMap,
+  isIndexedDBSupported,
+  saveDownloadedAudio,
+} from "./audio-db.js";
 
 const AUDIO_BASE = "https://seerah-worker.1dark2006darkaoui.workers.dev/";
 const PROGRESS_STORAGE_KEY = "asseerah_audio_progress";
@@ -8,6 +16,7 @@ const COMPLETED_STORAGE_KEY = "asseerah_completed_tracks";
 const FAVORITES_STORAGE_KEY = "asseerah_favorites";
 const VOLUME_STORAGE_KEY = "asseerah_volume";
 const LAST_TRACK_STORAGE_KEY = "asseerah_last_track";
+const PWA_INSTALLED_STORAGE_KEY = "asseerah_pwa_installed_v2";
 
 const WAVEFORM_BAR_COUNT = 58;
 const RING_RADIUS = 16;
@@ -71,8 +80,12 @@ const message = document.querySelector("#player-message");
 const volumeInput = document.querySelector("#volume");
 const listenNav = document.querySelector("#listen-nav");
 const favoritesNav = document.querySelector("#favorites-nav");
+let downloadsNav = document.querySelector("#downloads-nav");
 const breadcrumbView = document.querySelector("#breadcrumb-view");
+const playlistHeadingText = document.querySelector("#playlist-heading-text");
 const emptyState = document.querySelector("#empty-state");
+const topbarRight = document.querySelector(".topbar-right");
+const avatarButton = document.querySelector(".avatar");
 const installAppBtn = document.querySelector("#install-app-btn");
 const installModal = document.querySelector("#install-modal");
 const installModalTitle = document.querySelector("#install-modal-title");
@@ -80,6 +93,33 @@ const installModalDescription = document.querySelector("#install-modal-descripti
 const installModalSteps = document.querySelector("#install-modal-steps");
 const installModalClose = document.querySelector("#install-modal-close");
 const offlineBanner = document.querySelector("#offline-banner");
+
+function ensureDownloadsNavElement() {
+  if (downloadsNav) return downloadsNav;
+  const nav = document.querySelector(".navigation");
+  if (!nav) return null;
+
+  const link = document.createElement("a");
+  link.className = "nav-link";
+  link.href = "#playlist";
+  link.id = "downloads-nav";
+  link.innerHTML = `
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>
+    <span>التنزيلات</span>
+    <span class="nav-count" id="downloads-count">0</span>`;
+  nav.appendChild(link);
+  downloadsNav = link;
+  return downloadsNav;
+}
+
+ensureDownloadsNavElement();
+
+function updateNavCountsUI() {
+  const favCountEl = document.querySelector("#favorites-count");
+  if (favCountEl) favCountEl.textContent = String(favorites.size);
+  const dlCountEl = document.querySelector("#downloads-count");
+  if (dlCountEl) dlCountEl.textContent = String(downloadedMeta.size);
+}
 
 function readStorageJSON(key, fallback) {
   try {
@@ -174,9 +214,11 @@ const durationMap = loadDurationMap();
 const completedTracks = loadFilenameSet(COMPLETED_STORAGE_KEY);
 const favorites = loadFilenameSet(FAVORITES_STORAGE_KEY);
 const expandedTracks = new Set();
+const activeDownloads = new Map();
+let downloadedMeta = new Map();
 
 let currentTrackIndex = -1;
-let favoritesOnly = false;
+let activeView = "listen";
 let isPlaying = false;
 let isTransitioningTrack = false;
 let isRestoringSeek = false;
@@ -187,6 +229,8 @@ let lastPersistedAt = 0;
 let messageTimeout = null;
 let waveformBars = [];
 let deferredInstallPrompt = null;
+let activeAudioObjectUrl = null;
+let trackLoadToken = 0;
 
 function getTrackProgress(filename) {
   const seconds = progressMap[filename];
@@ -358,6 +402,62 @@ function formatProgressLabel(savedSeconds, totalSeconds, isCompleted) {
   return `استئناف عند ${formatTime(savedSeconds)}`;
 }
 
+function formatTrackSubMeta(filename, savedSeconds, totalSeconds, isCompleted) {
+  const activeDl = activeDownloads.get(filename);
+  if (activeDl) {
+    return activeDl.percent != null ? `جارٍ التنزيل ${activeDl.percent}%` : "جارٍ التنزيل...";
+  }
+
+  const progressText = formatProgressLabel(savedSeconds, totalSeconds, isCompleted);
+  const meta = downloadedMeta.get(filename);
+  if (!meta) return progressText;
+
+  const sizeText = formatFileSizeArabic(meta.size);
+  const offlineText = sizeText ? `محفوظ دون إنترنت · ${sizeText}` : "محفوظ دون إنترنت";
+  return progressText ? `${progressText} · ${offlineText}` : offlineText;
+}
+
+function updateTrackDownloadUI(index) {
+  const track = tracks[index];
+  if (!track) return;
+  const row = list.querySelector(`.track-row[data-track-index="${index}"]`);
+  if (!row) return;
+
+  const isDownloaded = downloadedMeta.has(track.filename);
+  const activeDl = activeDownloads.get(track.filename);
+  const isDownloading = Boolean(activeDl);
+
+  row.classList.toggle("is-downloaded", isDownloaded);
+  row.classList.toggle("is-downloading", isDownloading);
+
+  const btn = row.querySelector("button[data-action='download']");
+  if (btn) {
+    btn.classList.toggle("is-downloaded", isDownloaded);
+    btn.classList.toggle("is-downloading", isDownloading);
+    if (isDownloading) {
+      const pctText = activeDl.percent != null ? `${activeDl.percent}%` : "...";
+      btn.setAttribute("aria-label", `إلغاء تنزيل ${track.title} (${pctText})`);
+      btn.title = "إلغاء التنزيل";
+      const labelEl = btn.querySelector("[data-download-label]");
+      if (labelEl) labelEl.textContent = pctText;
+    } else if (isDownloaded) {
+      btn.setAttribute("aria-label", `حذف ${track.title} من التنزيلات`);
+      btn.title = "محفوظ دون إنترنت — اضغط للحذف";
+    } else {
+      btn.setAttribute("aria-label", `تنزيل ${track.title} للاستماع دون إنترنت`);
+      btn.title = "تنزيل للاستماع دون إنترنت";
+    }
+  }
+
+  const savedSeconds = getTrackProgress(track.filename);
+  const totalSeconds = getTrackDuration(track.filename);
+  const isCompleted = completedTracks.has(track.filename);
+  const metaEl = row.querySelector("[data-progress-meta]");
+  if (metaEl) {
+    metaEl.textContent = formatTrackSubMeta(track.filename, savedSeconds, totalSeconds, isCompleted);
+  }
+}
+
 function updateTrackRowProgressUI(index) {
   const track = tracks[index];
   if (!track) return;
@@ -376,7 +476,7 @@ function updateTrackRowProgressUI(index) {
 
   const metaEl = row.querySelector("[data-progress-meta]");
   if (metaEl) {
-    metaEl.textContent = formatProgressLabel(savedSeconds, totalSeconds, isCompleted);
+    metaEl.textContent = formatTrackSubMeta(track.filename, savedSeconds, totalSeconds, isCompleted);
   }
 
   const ringFill = row.querySelector("[data-ring-fill]");
@@ -530,7 +630,12 @@ function renderTracks() {
     .filter(({ title, number, filename }) => {
       const summary = LESSON_SUMMARIES[filename];
       const searchable = `${number} ${title} ${summary?.fullTitle ?? ""}`.toLowerCase();
-      return searchable.includes(query) && (!favoritesOnly || favorites.has(filename));
+      if (!searchable.includes(query)) return false;
+      if (activeView === "favorites") return favorites.has(filename);
+      if (activeView === "downloads") {
+        return downloadedMeta.has(filename) || activeDownloads.has(filename);
+      }
+      return true;
     });
 
   list.replaceChildren(
@@ -543,11 +648,29 @@ function renderTracks() {
       const percent = getTrackRingPercent(track.filename);
       const offset = RING_CIRCUMFERENCE * (1 - percent / 100);
       const isFav = favorites.has(track.filename);
+      const isDownloaded = downloadedMeta.has(track.filename);
+      const activeDl = activeDownloads.get(track.filename);
+      const isDownloading = Boolean(activeDl);
+      const downloadPercentText = isDownloading
+        ? activeDl.percent != null
+          ? `${activeDl.percent}%`
+          : "..."
+        : "";
+      const downloadAriaLabel = isDownloading
+        ? `إلغاء تنزيل ${track.title} (${downloadPercentText})`
+        : isDownloaded
+          ? `حذف ${track.title} من التنزيلات`
+          : `تنزيل ${track.title} للاستماع دون إنترنت`;
+      const downloadTitle = isDownloading
+        ? "إلغاء التنزيل"
+        : isDownloaded
+          ? "محفوظ دون إنترنت — اضغط للحذف"
+          : "تنزيل للاستماع دون إنترنت";
       const isExpanded = expandedTracks.has(track.filename);
       const trackIsPlaying = track.index === currentTrackIndex && isPlaying;
       const summaryId = `lesson-summary-${track.index}`;
 
-      row.className = `track-row${track.index === currentTrackIndex ? " current" : ""}${hasProgress ? " has-progress" : ""}${isCompleted ? " is-completed" : ""}${isExpanded ? " is-expanded" : ""}`;
+      row.className = `track-row${track.index === currentTrackIndex ? " current" : ""}${hasProgress ? " has-progress" : ""}${isCompleted ? " is-completed" : ""}${isDownloaded ? " is-downloaded" : ""}${isDownloading ? " is-downloading" : ""}${isExpanded ? " is-expanded" : ""}`;
       row.tabIndex = 0;
       row.setAttribute("aria-label", `تشغيل ${track.title}`);
       row.dataset.trackIndex = String(track.index);
@@ -565,7 +688,7 @@ function renderTracks() {
             <div class="track-title-group">
               <div class="track-title" dir="auto">${escapeHTML(track.title)}</div>
               <div class="track-progress-row">
-                <span class="track-progress-meta" data-progress-meta>${formatProgressLabel(savedSeconds, totalSeconds, isCompleted)}</span>
+                <span class="track-progress-meta" data-progress-meta>${escapeHTML(formatTrackSubMeta(track.filename, savedSeconds, totalSeconds, isCompleted))}</span>
                 <button class="row-reset" type="button" data-action="reset" aria-label="إعادة تعيين تقدم ${escapeHTML(track.title)}" title="إعادة التعيين إلى 0%">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
                 </button>
@@ -583,6 +706,17 @@ function renderTracks() {
             >
               <span dir="rtl" lang="ar">عن الدرس</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            <button
+              class="row-download${isDownloaded ? " is-downloaded" : ""}${isDownloading ? " is-downloading" : ""}"
+              type="button"
+              data-action="download"
+              aria-label="${escapeHTML(downloadAriaLabel)}"
+              title="${escapeHTML(downloadTitle)}"
+            >
+              <svg class="download-arrow-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>
+              <svg class="download-check-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 13 4 4L19 7" /></svg>
+              <span class="download-percent-label" data-download-label>${escapeHTML(downloadPercentText)}</span>
             </button>
             <button class="icon-button${isFav ? " is-favorite" : ""}" type="button" data-action="favorite" aria-label="${isFav ? "إزالة من المفضلة" : "إضافة إلى المفضلة"}" title="${isFav ? "إزالة من المفضلة" : "إضافة إلى المفضلة"}">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.1-8.8 10-8.8 10s-8.8-4.9-8.8-10a4.7 4.7 0 0 1 8.8-2.3 4.7 4.7 0 0 1 8.8 2.3Z" /></svg>
@@ -616,16 +750,21 @@ function renderTracks() {
   );
 
   if (visibleTracks.length === 0) {
-    emptyState.textContent = favoritesOnly && !query
-      ? "لا توجد دروس في المفضلة بعد."
-      : "لا توجد دروس مطابقة لبحثك.";
+    if (activeView === "downloads" && !query) {
+      emptyState.textContent = "لا توجد دروس منزّلة بعد. اضغط على زر التنزيل بجانب أي درس لحفظه والاستماع إليه دون إنترنت.";
+    } else if (activeView === "favorites" && !query) {
+      emptyState.textContent = "لا توجد دروس في المفضلة بعد.";
+    } else {
+      emptyState.textContent = "لا توجد دروس مطابقة لبحثك.";
+    }
     emptyState.hidden = false;
   } else {
     emptyState.hidden = true;
   }
 
-  document.querySelector("#track-total").textContent = String(visibleTracks.length).padStart(2, "0");
-  document.querySelector("#favorites-count").textContent = String(favorites.size);
+  const trackTotalEl = document.querySelector("#track-total");
+  if (trackTotalEl) trackTotalEl.textContent = String(visibleTracks.length).padStart(2, "0");
+  updateNavCountsUI();
 }
 
 function restorePendingPosition() {
@@ -645,7 +784,144 @@ function restorePendingPosition() {
   updateTimelineUI(targetTime, audio.duration);
 }
 
-function selectTrack(index, autoplay = true) {
+async function fetchAudioBlobWithProgress(filename, signal, onProgress) {
+  const proxyUrl = `/api/audio?file=${encodeURIComponent(filename)}`;
+  const directUrl = new URL(filename, AUDIO_BASE).href;
+
+  let response;
+  try {
+    response = await fetch(proxyUrl, { signal });
+    if (!response.ok) {
+      throw new Error(`Proxy HTTP ${response.status}`);
+    }
+  } catch (proxyError) {
+    if (proxyError?.name === "AbortError") throw proxyError;
+    response = await fetch(directUrl, { signal });
+    if (!response.ok) {
+      throw new Error(`Audio HTTP ${response.status}`);
+    }
+  }
+
+  const contentType = response.headers.get("content-type") || "audio/mpeg";
+  const contentLengthHeader = response.headers.get("content-length");
+  const totalBytes = contentLengthHeader ? Number(contentLengthHeader) : 0;
+
+  if (!response.body) {
+    const blob = await response.blob();
+    onProgress(100);
+    return blob;
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let loadedBytes = 0;
+  let lastReportAt = 0;
+  let lastPercent = -1;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loadedBytes += value.byteLength;
+
+    const now = Date.now();
+    if (totalBytes > 0) {
+      const percent = Math.min(99, Math.round((loadedBytes / totalBytes) * 100));
+      if (percent !== lastPercent && (now - lastReportAt >= 120 || percent >= 99)) {
+        lastPercent = percent;
+        lastReportAt = now;
+        onProgress(percent);
+      }
+    } else if (now - lastReportAt >= 200) {
+      lastReportAt = now;
+      onProgress(null);
+    }
+  }
+
+  onProgress(100);
+  return new Blob(chunks, { type: contentType });
+}
+
+async function downloadOrRemoveTrack(index) {
+  const track = tracks[index];
+  if (!track) return;
+
+  if (!isIndexedDBSupported()) {
+    setMessage("هذا المتصفح لا يدعم حفظ الصوتيات محلياً.");
+    return;
+  }
+
+  if (activeDownloads.has(track.filename)) {
+    activeDownloads.get(track.filename).controller.abort();
+    return;
+  }
+
+  if (downloadedMeta.has(track.filename)) {
+    try {
+      await deleteDownloadedAudio(track.filename);
+      downloadedMeta.delete(track.filename);
+      updateNavCountsUI();
+      if (activeView === "downloads") {
+        renderTracks();
+      } else {
+        updateTrackDownloadUI(index);
+      }
+      if (index === currentTrackIndex) {
+        playerCollection.textContent = "سلسلة السيرة النبوية الصوتية";
+      }
+      setMessage("تم حذف الدرس من التنزيلات.", 3000);
+    } catch {
+      setMessage("تعذر حذف الملف من التخزين المحلي.");
+    }
+    return;
+  }
+
+  if (!navigator.onLine) {
+    setMessage("يلزم الاتصال بالإنترنت لتنزيل هذا الدرس.", 3500);
+    return;
+  }
+
+  const controller = new AbortController();
+  activeDownloads.set(track.filename, { percent: 0, controller });
+  if (activeView === "downloads") renderTracks();
+  else updateTrackDownloadUI(index);
+
+  try {
+    const blob = await fetchAudioBlobWithProgress(track.filename, controller.signal, (percent) => {
+      const entry = activeDownloads.get(track.filename);
+      if (!entry) return;
+      entry.percent = percent;
+      updateTrackDownloadUI(index);
+    });
+
+    const meta = await saveDownloadedAudio(track.filename, blob);
+    activeDownloads.delete(track.filename);
+    downloadedMeta.set(track.filename, meta);
+    updateNavCountsUI();
+
+    if (activeView === "downloads") renderTracks();
+    else updateTrackDownloadUI(index);
+
+    if (index === currentTrackIndex) {
+      playerCollection.textContent = "محفوظ للاستماع دون إنترنت · سلسلة السيرة النبوية الصوتية";
+    }
+    setMessage("تم حفظ الدرس للاستماع دون إنترنت.", 4000);
+  } catch (error) {
+    activeDownloads.delete(track.filename);
+    if (activeView === "downloads") renderTracks();
+    else updateTrackDownloadUI(index);
+
+    if (error?.name === "AbortError") {
+      setMessage("تم إلغاء التنزيل.", 2500);
+    } else if (error?.name === "QuotaExceededError") {
+      setMessage("مساحة التخزين في المتصفح غير كافية لتنزيل هذا الدرس.");
+    } else {
+      setMessage("تعذر تنزيل الدرس. تحقّق من الاتصال وحاول مرة أخرى.");
+    }
+  }
+}
+
+async function selectTrack(index, autoplay = true) {
   const track = tracks[index];
   if (!track) return;
 
@@ -660,6 +936,7 @@ function selectTrack(index, autoplay = true) {
 
   commitCurrentTrackProgress();
   const previousIndex = currentTrackIndex;
+  const loadToken = ++trackLoadToken;
 
   isTransitioningTrack = true;
   if (!audio.paused) {
@@ -675,12 +952,11 @@ function selectTrack(index, autoplay = true) {
   lastPersistedAt = 0;
 
   buildWaveformBars(track.filename);
-  audio.src = new URL(track.filename, AUDIO_BASE).href;
-  isTransitioningTrack = false;
-
   setPlaybackState(false);
   playerTitle.textContent = track.title;
-  playerCollection.textContent = "سلسلة السيرة النبوية الصوتية";
+  playerCollection.textContent = downloadedMeta.has(track.filename)
+    ? "محفوظ للاستماع دون إنترنت · سلسلة السيرة النبوية الصوتية"
+    : "سلسلة السيرة النبوية الصوتية";
   updateTimelineUI(savedSeconds, cachedDuration);
   updatePlayerFavorite();
   renderTracks();
@@ -689,6 +965,46 @@ function selectTrack(index, autoplay = true) {
     updateTrackRowProgressUI(previousIndex);
   }
   setMessage("");
+
+  let loadedFromOffline = false;
+  if (downloadedMeta.has(track.filename)) {
+    const blob = await getDownloadedAudioBlob(track.filename);
+    if (loadToken !== trackLoadToken) return;
+    if (blob) {
+      const prevUrl = activeAudioObjectUrl;
+      const nextUrl = URL.createObjectURL(blob);
+      activeAudioObjectUrl = nextUrl;
+      audio.src = nextUrl;
+      if (prevUrl) URL.revokeObjectURL(prevUrl);
+      loadedFromOffline = true;
+    } else {
+      downloadedMeta.delete(track.filename);
+      deleteDownloadedAudio(track.filename).catch(() => {});
+      updateNavCountsUI();
+      updateTrackDownloadUI(index);
+    }
+  }
+
+  if (!loadedFromOffline) {
+    const prevUrl = activeAudioObjectUrl;
+    activeAudioObjectUrl = null;
+    if (!navigator.onLine) {
+      audio.removeAttribute("src");
+      audio.load();
+      if (prevUrl) URL.revokeObjectURL(prevUrl);
+      isTransitioningTrack = false;
+      playerCollection.textContent = "غير متاح دون إنترنت · سلسلة السيرة النبوية الصوتية";
+      if (autoplay) {
+        setMessage("هذا الدرس غير منزّل. يمكنك تشغيل الدروس الموجودة في «التنزيلات» دون إنترنت.");
+      }
+      return;
+    }
+    audio.src = new URL(track.filename, AUDIO_BASE).href;
+    if (prevUrl) URL.revokeObjectURL(prevUrl);
+    playerCollection.textContent = "سلسلة السيرة النبوية الصوتية";
+  }
+
+  isTransitioningTrack = false;
 
   if (autoplay) {
     audio.play().then(() => {
@@ -735,6 +1051,10 @@ function togglePlayback() {
     return;
   }
   if (audio.paused) {
+    if (!audio.src) {
+      selectTrack(currentTrackIndex, true);
+      return;
+    }
     audio.play().then(() => {
       setPlaybackState(true);
     }).catch(handlePlaybackError);
@@ -745,17 +1065,42 @@ function togglePlayback() {
 }
 
 function changeTrack(direction) {
-  const nextIndex = currentTrackIndex < 0
-    ? 0
-    : (currentTrackIndex + direction + tracks.length) % tracks.length;
+  let candidateIndices = tracks.map((_, idx) => idx);
+  if (activeView === "downloads" || !navigator.onLine) {
+    const offlineIndices = candidateIndices.filter((idx) => downloadedMeta.has(tracks[idx].filename));
+    if (offlineIndices.length > 0) {
+      candidateIndices = offlineIndices;
+    }
+  } else if (activeView === "favorites") {
+    const favIndices = candidateIndices.filter((idx) => favorites.has(tracks[idx].filename));
+    if (favIndices.length > 0) {
+      candidateIndices = favIndices;
+    }
+  }
+
+  const pos = candidateIndices.indexOf(currentTrackIndex);
+  const nextIndex = pos < 0
+    ? candidateIndices[0]
+    : candidateIndices[(pos + direction + candidateIndices.length) % candidateIndices.length];
   selectTrack(nextIndex, true);
 }
 
-function showTracks(favoritesView) {
-  favoritesOnly = favoritesView;
-  favoritesNav.classList.toggle("active", favoritesView);
-  listenNav.classList.toggle("active", !favoritesView);
-  breadcrumbView.textContent = favoritesView ? "المفضلة" : "الاستماع";
+function showView(view) {
+  activeView = view;
+  listenNav?.classList.toggle("active", view === "listen");
+  favoritesNav?.classList.toggle("active", view === "favorites");
+  downloadsNav?.classList.toggle("active", view === "downloads");
+
+  const labels = {
+    listen: { crumb: "الاستماع", heading: "دروس السيرة النبوية" },
+    favorites: { crumb: "المفضلة", heading: "الدروس المفضلة" },
+    downloads: { crumb: "التنزيلات", heading: "التنزيلات" },
+  };
+  const info = labels[view] ?? labels.listen;
+  if (breadcrumbView) breadcrumbView.textContent = info.crumb;
+  if (playlistHeadingText) {
+    playlistHeadingText.textContent = info.heading;
+  }
   search.value = "";
   renderTracks();
 }
@@ -835,6 +1180,10 @@ list.addEventListener("click", (event) => {
   if (event.target.closest(".lesson-summary-panel")) {
     return;
   }
+  if (event.target.closest("button[data-action='download']")) {
+    downloadOrRemoveTrack(index);
+    return;
+  }
   if (event.target.closest("button[data-action='reset']")) {
     resetTrackProgress(index);
     return;
@@ -867,22 +1216,26 @@ list.addEventListener("keydown", (event) => {
 
 search.addEventListener("input", renderTracks);
 
-listenNav.addEventListener("click", (event) => {
+listenNav?.addEventListener("click", (event) => {
   event.preventDefault();
-  showTracks(false);
+  showView("listen");
 });
-favoritesNav.addEventListener("click", (event) => {
+favoritesNav?.addEventListener("click", (event) => {
   event.preventDefault();
-  showTracks(true);
+  showView("favorites");
+});
+downloadsNav?.addEventListener("click", (event) => {
+  event.preventDefault();
+  showView("downloads");
 });
 
-playButton.addEventListener("click", togglePlayback);
-document.querySelector("#previous").addEventListener("click", () => changeTrack(-1));
-document.querySelector("#next").addEventListener("click", () => changeTrack(1));
-playerFavorite.addEventListener("click", () => {
+playButton?.addEventListener("click", togglePlayback);
+document.querySelector("#previous")?.addEventListener("click", () => changeTrack(-1));
+document.querySelector("#next")?.addEventListener("click", () => changeTrack(1));
+playerFavorite?.addEventListener("click", () => {
   if (currentTrackIndex >= 0) toggleFavorite(currentTrackIndex);
 });
-playerResetButton.addEventListener("click", () => {
+playerResetButton?.addEventListener("click", () => {
   if (currentTrackIndex >= 0) resetTrackProgress(currentTrackIndex);
 });
 
@@ -991,18 +1344,117 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-// PWA Service Worker, In-App Install Prompt, and Offline Status
-registerSW({ immediate: true });
+// PWA Service Worker, In-App Install Prompt, and Offline Interface Cache
+const SHELL_CACHE_NAME = "asseerah-app-shell";
+
+async function warmOfflineShellCache() {
+  if (!("caches" in window) || !navigator.onLine) return;
+
+  const assetUrls = new Set([
+    "/",
+    "/index.html",
+    "/manifest.webmanifest",
+    "/styles.css",
+    "/app.js",
+    "/summaries.js",
+    "/audio-db.js",
+  ]);
+  document
+    .querySelectorAll('link[rel="stylesheet"], link[rel="icon"], link[rel="apple-touch-icon"], link[rel="manifest"], script[type="module"][src]')
+    .forEach((node) => {
+      const rawUrl = node.getAttribute("href") || node.getAttribute("src");
+      if (!rawUrl) return;
+      try {
+        const resolved = new URL(rawUrl, window.location.origin);
+        if (resolved.origin === window.location.origin) {
+          assetUrls.add(resolved.pathname + resolved.search);
+        }
+      } catch {
+        // Ignore invalid URLs.
+      }
+    });
+
+  try {
+    const cache = await caches.open(SHELL_CACHE_NAME);
+    await Promise.allSettled(
+      [...assetUrls].map(async (url) => {
+        const response = await fetch(url, { cache: "no-cache" });
+        if (!response.ok) return;
+        const contentType = response.headers.get("content-type") || "";
+        if ((url.endsWith(".js") || url.endsWith(".css")) && contentType.includes("text/html")) {
+          return;
+        }
+        await cache.put(url, response.clone());
+      })
+    );
+  } catch {
+    // Ignore cache warm-up errors.
+  }
+}
+
+const hadSWController = "serviceWorker" in navigator && Boolean(navigator.serviceWorker.controller);
+
+registerSW({
+  immediate: true,
+  onRegisteredSW(_swUrl, registration) {
+    warmOfflineShellCache();
+    registration?.update?.().catch(() => {});
+  },
+});
+
+if ("serviceWorker" in navigator) {
+  if (hadSWController) {
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      try {
+        if (!sessionStorage.getItem("asseerah_sw_reloaded")) {
+          sessionStorage.setItem("asseerah_sw_reloaded", "1");
+          window.location.reload();
+        }
+      } catch {
+        // Ignore sessionStorage errors.
+      }
+    });
+  }
+  navigator.serviceWorker.ready.then(() => {
+    warmOfflineShellCache();
+  });
+}
+
+// Clear legacy key in case fullscreen/minimal-ui previously triggered a false positive.
+writeStorageString("asseerah_pwa_installed", null);
 
 function isStandaloneMode() {
   return (
     window.matchMedia("(display-mode: standalone)").matches ||
-    window.navigator.standalone === true
+    window.navigator.standalone === true ||
+    document.referrer.startsWith("android-app://")
   );
+}
+
+function isPWAInstalled() {
+  return isStandaloneMode() || readStorageString(PWA_INSTALLED_STORAGE_KEY) === "1";
 }
 
 function isIOSDevice() {
   return /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
+}
+
+function removeInstallButton() {
+  if (installAppBtn?.isConnected) {
+    installAppBtn.remove();
+  }
+}
+
+function ensureInstallButton() {
+  if (!installAppBtn || !topbarRight) return;
+  if (!installAppBtn.isConnected) {
+    if (avatarButton && avatarButton.parentElement === topbarRight) {
+      topbarRight.insertBefore(installAppBtn, avatarButton);
+    } else {
+      topbarRight.appendChild(installAppBtn);
+    }
+  }
+  installAppBtn.hidden = false;
 }
 
 function openInstallGuide() {
@@ -1034,33 +1486,42 @@ function openInstallGuide() {
 }
 
 function syncInstallButtonState() {
-  if (isStandaloneMode()) {
-    installAppBtn.hidden = true;
+  if (isPWAInstalled()) {
+    removeInstallButton();
     return;
   }
-  installAppBtn.hidden = false;
+  ensureInstallButton();
 }
+
+window.matchMedia("(display-mode: standalone)").addEventListener("change", (event) => {
+  if (event.matches) {
+    removeInstallButton();
+  }
+});
 
 window.addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault();
   deferredInstallPrompt = event;
+  writeStorageString(PWA_INSTALLED_STORAGE_KEY, null);
   syncInstallButtonState();
 });
 
 window.addEventListener("appinstalled", () => {
   deferredInstallPrompt = null;
-  installAppBtn.hidden = true;
+  writeStorageString(PWA_INSTALLED_STORAGE_KEY, "1");
+  removeInstallButton();
   installModal.hidden = true;
   setMessage("تم تثبيت تطبيق السيرة بنجاح.", 4000);
 });
 
-installAppBtn.addEventListener("click", async () => {
+installAppBtn?.addEventListener("click", async () => {
   if (deferredInstallPrompt) {
     await deferredInstallPrompt.prompt();
     const { outcome } = await deferredInstallPrompt.userChoice;
     if (outcome === "accepted") {
       deferredInstallPrompt = null;
-      installAppBtn.hidden = true;
+      writeStorageString(PWA_INSTALLED_STORAGE_KEY, "1");
+      removeInstallButton();
     }
     return;
   }
@@ -1079,22 +1540,31 @@ installModal.addEventListener("click", (event) => {
 function syncOnlineStatus() {
   offlineBanner.hidden = navigator.onLine;
 }
-window.addEventListener("online", syncOnlineStatus);
+window.addEventListener("online", () => {
+  syncOnlineStatus();
+  warmOfflineShellCache();
+});
 window.addEventListener("offline", syncOnlineStatus);
 syncOnlineStatus();
 syncInstallButtonState();
 
-// Initialize saved volume, waveform bars, track list, and last active track on load
-buildWaveformBars();
-const initialVolume = loadVolume();
-audio.volume = initialVolume;
-volumeInput.value = String(initialVolume);
-setRangeFill(volumeInput, initialVolume * 100);
+// Initialize saved volume, waveform bars, IndexedDB offline downloads, track list, and last active track on load
+async function initApp() {
+  buildWaveformBars();
+  const initialVolume = loadVolume();
+  audio.volume = initialVolume;
+  volumeInput.value = String(initialVolume);
+  setRangeFill(volumeInput, initialVolume * 100);
 
-const lastFilename = readStorageString(LAST_TRACK_STORAGE_KEY);
-const lastIndex = lastFilename ? trackIndexByFilename.get(lastFilename) : undefined;
-if (lastIndex !== undefined) {
-  selectTrack(lastIndex, false);
-} else {
-  renderTracks();
+  downloadedMeta = await getDownloadedMetaMap();
+
+  const lastFilename = readStorageString(LAST_TRACK_STORAGE_KEY);
+  const lastIndex = lastFilename ? trackIndexByFilename.get(lastFilename) : undefined;
+  if (lastIndex !== undefined) {
+    await selectTrack(lastIndex, false);
+  } else {
+    renderTracks();
+  }
 }
+
+initApp();

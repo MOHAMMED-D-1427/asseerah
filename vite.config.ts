@@ -47,8 +47,29 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,webmanifest}'],
+          globIgnores: ['**/assets/aistudio/**'],
+          navigateFallback: '/index.html',
           runtimeCaching: [
+            {
+              urlPattern: ({request, sameOrigin, url}) =>
+                sameOrigin && request.method === 'GET' && !url.pathname.startsWith('/api/'),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'asseerah-app-shell',
+                networkTimeoutSeconds: 3,
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -82,6 +103,8 @@ export default defineConfig(() => {
         devOptions: {
           enabled: true,
           type: 'module',
+          navigateFallback: 'index.html',
+          navigateFallbackAllowlist: [/^\/__pwa_offline_fallback__$/],
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like
