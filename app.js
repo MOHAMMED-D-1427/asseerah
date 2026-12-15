@@ -73,6 +73,7 @@ const waveform = document.querySelector("#waveform");
 const currentTimeLabel = document.querySelector("#current-time");
 const durationLabel = document.querySelector("#duration");
 const playerResetButton = document.querySelector("#player-reset");
+const playerTrackNumber = document.querySelector("#player-track-number");
 const playerTitle = document.querySelector("#player-title");
 const playerCollection = document.querySelector("#player-collection");
 const playerFavorite = document.querySelector("#player-favorite");
@@ -553,6 +554,11 @@ function setPlaybackState(playing) {
 
 function handlePlaybackError() {
   setPlaybackState(false);
+  const currentTrack = currentTrackIndex >= 0 ? tracks[currentTrackIndex] : null;
+  if (!navigator.onLine && currentTrack && !downloadedMeta.has(currentTrack.filename)) {
+    setMessage("هذا الدرس غير منزّل. يمكنك تشغيل الدروس الموجودة في «التنزيلات» دون إنترنت.", 7000);
+    return;
+  }
   const errorCode = audio.error?.code;
   const errorMessages = {
     1: "تمت مقاطعة تشغيل الصوت.",
@@ -1264,7 +1270,7 @@ async function selectTrack(index, autoplay = true) {
   const track = tracks[index];
   if (!track) return;
 
-  if (index === currentTrackIndex && audio.src) {
+  if (index === currentTrackIndex && audio.src && (navigator.onLine || activeAudioObjectUrl || downloadedMeta.has(track.filename))) {
     if (autoplay && audio.paused) {
       audio.play().then(() => {
         setPlaybackState(true);
@@ -1292,6 +1298,10 @@ async function selectTrack(index, autoplay = true) {
 
   buildWaveformBars(track.filename);
   setPlaybackState(false);
+  player?.classList.add("has-track");
+  if (playerTrackNumber) {
+    playerTrackNumber.textContent = String(track.number);
+  }
   playerTitle.textContent = track.title;
   playerCollection.textContent = downloadedMeta.has(track.filename)
     ? "محفوظ للاستماع دون إنترنت · سلسلة السيرة النبوية الصوتية"
@@ -1334,7 +1344,7 @@ async function selectTrack(index, autoplay = true) {
       isTransitioningTrack = false;
       playerCollection.textContent = "غير متاح دون إنترنت · سلسلة السيرة النبوية الصوتية";
       if (autoplay) {
-        setMessage("هذا الدرس غير منزّل. يمكنك تشغيل الدروس الموجودة في «التنزيلات» دون إنترنت.");
+        setMessage("هذا الدرس غير منزّل. يمكنك تشغيل الدروس الموجودة في «التنزيلات» دون إنترنت.", 7000);
       }
       return;
     }
@@ -1926,14 +1936,32 @@ installModal.addEventListener("click", (event) => {
   }
 });
 
+function syncOfflineBannerLayout() {
+  if (!offlineBanner) return;
+  const isOffline = !navigator.onLine;
+  offlineBanner.hidden = !isOffline;
+  document.body.classList.toggle("is-offline", isOffline);
+  if (isOffline) {
+    const height = Math.ceil(offlineBanner.getBoundingClientRect().height);
+    document.documentElement.style.setProperty("--offline-banner-height", `${height}px`);
+  } else {
+    document.documentElement.style.removeProperty("--offline-banner-height");
+  }
+}
+
 function syncOnlineStatus() {
-  offlineBanner.hidden = navigator.onLine;
+  syncOfflineBannerLayout();
 }
 window.addEventListener("online", () => {
   syncOnlineStatus();
   warmOfflineShellCache();
 });
 window.addEventListener("offline", syncOnlineStatus);
+window.addEventListener("resize", () => {
+  if (offlineBanner && !offlineBanner.hidden) {
+    syncOfflineBannerLayout();
+  }
+});
 syncOnlineStatus();
 syncInstallButtonState();
 

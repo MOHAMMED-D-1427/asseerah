@@ -32,10 +32,17 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
+    <div class="offline-banner" id="offline-banner" role="status" aria-live="polite" hidden>
+      <svg class="offline-banner-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2 8.82a15 15 0 0 1 4.17-2.65M10.66 5c4.01-.36 8.14.9 11.34 3.82M5 12.859a10 10 0 0 1 5.17-2.69M16.12 11.11a10 10 0 0 1 2.88 1.75M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01M2 2l20 20" />
+      </svg>
+      <span>وضع عدم الاتصال — الواجهة والتقدم والملخصات متاحة دون إنترنت</span>
+    </div>
+
     <div class="app-shell">
       <aside class="sidebar" aria-label="التنقل الرئيسي">
         <a class="brand" href="#playlist" aria-label="الصفحة الرئيسية للسيرة">
-          <span class="brand-mark" aria-hidden="true">س</span>
+          <span class="brand-mark" aria-hidden="true"><img src="/pwa-192x192.png" alt="" /></span>
           <span>السيرة</span>
         </a>
 
@@ -81,7 +88,7 @@
               </svg>
               <span>تثبيت التطبيق</span>
             </button>
-            <button class="avatar" type="button" aria-label="ملفك الشخصي">س</button>
+            <button class="avatar" type="button" aria-label="ملفك الشخصي"><img src="/pwa-192x192.png" alt="السيرة" /></button>
           </div>
         </header>
 
@@ -159,11 +166,6 @@
       </main>
     </div>
 
-    <div class="offline-banner" id="offline-banner" role="status" aria-live="polite" hidden>
-      <span class="offline-dot" aria-hidden="true"></span>
-      <span>وضع عدم الاتصال — الواجهة والتقدم والملخصات متاحة دون إنترنت</span>
-    </div>
-
     <div class="install-modal-backdrop" id="install-modal" role="dialog" aria-modal="true" aria-labelledby="install-modal-title" hidden>
       <div class="install-modal">
         <h3 id="install-modal-title">تثبيت تطبيق السيرة</h3>
@@ -175,7 +177,7 @@
 
     <section class="player" aria-label="مشغل الصوت">
       <div class="player-track">
-        <div class="mini-art" aria-hidden="true"><span>✦</span></div>
+        <div class="mini-art" aria-hidden="true"><span id="player-track-number">✦</span></div>
         <div class="player-track-info">
           <span class="player-title" id="player-title" dir="auto">اختر درساً</span>
           <span class="player-collection" id="player-collection">سلسلة السيرة النبوية الصوتية</span>
