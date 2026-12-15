@@ -85,6 +85,7 @@ let downloadsNav = document.querySelector("#downloads-nav");
 const breadcrumbView = document.querySelector("#breadcrumb-view");
 const playlistHeadingText = document.querySelector("#playlist-heading-text");
 const emptyState = document.querySelector("#empty-state");
+const topbar = document.querySelector(".topbar");
 const topbarRight = document.querySelector(".topbar-right");
 const avatarButton = document.querySelector(".avatar");
 const installAppBtn = document.querySelector("#install-app-btn");
@@ -1843,6 +1844,7 @@ function removeInstallButton() {
   if (installAppBtn?.isConnected) {
     installAppBtn.remove();
   }
+  topbar?.classList.remove("has-install-btn");
 }
 
 function ensureInstallButton() {
@@ -1855,6 +1857,7 @@ function ensureInstallButton() {
     }
   }
   installAppBtn.hidden = false;
+  topbar?.classList.add("has-install-btn");
 }
 
 function openInstallGuide() {
