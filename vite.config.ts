@@ -7,6 +7,7 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
+    base: "/asseerah/",
     plugins: [
       react(),
       tailwindcss(),
@@ -14,7 +15,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png'],
         manifest: {
-          id: '/',
+          id: '/asseerah/',
           lang: 'ar',
           dir: 'rtl',
           name: 'السيرة — استمع وتأمل',
@@ -23,8 +24,8 @@ export default defineConfig(() => {
           theme_color: '#140b06',
           background_color: '#140b06',
           display: 'standalone',
-          start_url: '/',
-          scope: '/',
+          start_url: '/asseerah/',
+          scope: '/asseerah/',
           icons: [
             {
               src: '/pwa-192x192.png',
