@@ -1805,8 +1805,9 @@ if ("serviceWorker" in navigator) {
   if (hadSWController) {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       try {
-        if (!sessionStorage.getItem("asseerah_sw_reloaded")) {
-          sessionStorage.setItem("asseerah_sw_reloaded", "1");
+        const lastReload = Number(sessionStorage.getItem("asseerah_sw_reloaded_at") || "0");
+        if (Date.now() - lastReload > 10000) {
+          sessionStorage.setItem("asseerah_sw_reloaded_at", String(Date.now()));
           window.location.reload();
         }
       } catch {
@@ -1936,17 +1937,21 @@ installModal.addEventListener("click", (event) => {
   }
 });
 
+function updateOfflineBannerOffset() {
+  if (!offlineBanner || offlineBanner.hidden) {
+    document.documentElement.style.removeProperty("--offline-banner-height");
+    return;
+  }
+  const height = Math.ceil(offlineBanner.getBoundingClientRect().height);
+  document.documentElement.style.setProperty("--offline-banner-height", `${height}px`);
+}
+
 function syncOfflineBannerLayout() {
   if (!offlineBanner) return;
   const isOffline = !navigator.onLine;
   offlineBanner.hidden = !isOffline;
   document.body.classList.toggle("is-offline", isOffline);
-  if (isOffline) {
-    const height = Math.ceil(offlineBanner.getBoundingClientRect().height);
-    document.documentElement.style.setProperty("--offline-banner-height", `${height}px`);
-  } else {
-    document.documentElement.style.removeProperty("--offline-banner-height");
-  }
+  updateOfflineBannerOffset();
 }
 
 function syncOnlineStatus() {
@@ -1957,11 +1962,11 @@ window.addEventListener("online", () => {
   warmOfflineShellCache();
 });
 window.addEventListener("offline", syncOnlineStatus);
-window.addEventListener("resize", () => {
-  if (offlineBanner && !offlineBanner.hidden) {
-    syncOfflineBannerLayout();
-  }
-});
+window.addEventListener("resize", updateOfflineBannerOffset);
+if (typeof ResizeObserver === "function" && offlineBanner) {
+  new ResizeObserver(updateOfflineBannerOffset).observe(offlineBanner);
+}
+document.fonts?.ready?.then(updateOfflineBannerOffset);
 syncOnlineStatus();
 syncInstallButtonState();
 

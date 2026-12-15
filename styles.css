@@ -38,7 +38,11 @@ body {
 button, input { font: inherit; }
 button { color: inherit; }
 
-.app-shell { min-height: 100vh; padding-bottom: 136px; }
+.app-shell {
+  min-height: 100vh;
+  padding-top: var(--offline-banner-height, 0px);
+  padding-bottom: 136px;
+}
 
 .sidebar {
   position: fixed;
@@ -969,9 +973,11 @@ kbd {
 .footer-flower { color: var(--orange); font-family: var(--font-body); font-style: normal; font-size: 14px; }
 
 .offline-banner {
-  position: sticky;
+  position: fixed;
   top: 0;
-  z-index: 20;
+  right: 0;
+  left: 0;
+  z-index: 25;
   display: flex;
   width: 100%;
   min-height: 40px;
@@ -1224,7 +1230,6 @@ input[type="range"]::-moz-range-thumb { width: 11px; height: 11px; border: 2px s
 @media (max-width: 760px) {
   .app-shell { padding-bottom: 192px; }
   .offline-banner {
-    position: static;
     padding: 8px 14px;
     font-size: 12.5px;
   }
