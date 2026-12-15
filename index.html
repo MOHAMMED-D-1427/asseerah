@@ -21,7 +21,8 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -109,11 +110,42 @@
               <p class="eyebrow section-eyebrow">مجموعة مختارة بعناية</p>
               <h2 id="playlist-title"><span id="playlist-heading-text">دروس السيرة النبوية</span> <span class="track-total" id="track-total">26</span></h2>
             </div>
-            <label class="search-box">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.2 4.2" /></svg>
-              <input id="search" type="search" placeholder="ابحث عن درس" aria-label="ابحث عن درس" />
-              <kbd>/</kbd>
-            </label>
+            <div class="section-controls">
+              <button
+                class="batch-mode-button"
+                id="batch-mode-btn"
+                type="button"
+                aria-expanded="false"
+                aria-controls="batch-download-bar"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4" y="4" width="16" height="16" rx="4" />
+                  <path d="m8.5 12.2 2.3 2.3 4.7-5" />
+                </svg>
+                <span>تحديد للتنزيل</span>
+              </button>
+              <label class="search-box">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.2 4.2" /></svg>
+                <input id="search" type="search" placeholder="ابحث عن درس" aria-label="ابحث عن درس" />
+                <kbd>/</kbd>
+              </label>
+            </div>
+          </div>
+
+          <div class="batch-download-bar" id="batch-download-bar" role="region" aria-label="التنزيل المتعدد للدروس" hidden>
+            <div class="batch-bar-start">
+              <button class="batch-secondary-btn" id="batch-select-all-btn" type="button">تحديد الكل</button>
+              <span class="batch-selection-info" id="batch-selection-info">لم يتم تحديد أي درس</span>
+            </div>
+            <div class="batch-bar-actions">
+              <button class="batch-primary-btn" id="batch-download-btn" type="button" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>
+                <span id="batch-download-btn-label">تنزيل المحدد</span>
+              </button>
+              <button class="batch-secondary-btn" id="batch-cancel-downloads-btn" type="button" hidden>إيقاف التنزيل</button>
+              <button class="batch-danger-btn" id="batch-delete-btn" type="button" hidden>حذف المحدد</button>
+              <button class="batch-close-btn" id="batch-close-btn" type="button">إلغاء</button>
+            </div>
           </div>
 
           <ol class="track-list" id="track-list" aria-label="قائمة الدروس الصوتية"></ol>

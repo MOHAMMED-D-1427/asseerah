@@ -93,6 +93,15 @@ const installModalDescription = document.querySelector("#install-modal-descripti
 const installModalSteps = document.querySelector("#install-modal-steps");
 const installModalClose = document.querySelector("#install-modal-close");
 const offlineBanner = document.querySelector("#offline-banner");
+const batchModeBtn = document.querySelector("#batch-mode-btn");
+const batchDownloadBar = document.querySelector("#batch-download-bar");
+const batchSelectAllBtn = document.querySelector("#batch-select-all-btn");
+const batchSelectionInfo = document.querySelector("#batch-selection-info");
+const batchDownloadBtn = document.querySelector("#batch-download-btn");
+const batchDownloadBtnLabel = document.querySelector("#batch-download-btn-label");
+const batchCancelDownloadsBtn = document.querySelector("#batch-cancel-downloads-btn");
+const batchDeleteBtn = document.querySelector("#batch-delete-btn");
+const batchCloseBtn = document.querySelector("#batch-close-btn");
 
 function ensureDownloadsNavElement() {
   if (downloadsNav) return downloadsNav;
@@ -214,11 +223,20 @@ const durationMap = loadDurationMap();
 const completedTracks = loadFilenameSet(COMPLETED_STORAGE_KEY);
 const favorites = loadFilenameSet(FAVORITES_STORAGE_KEY);
 const expandedTracks = new Set();
+const selectedTracks = new Set();
 const activeDownloads = new Map();
+const queuedDownloads = new Set();
+const BATCH_CONCURRENCY = 2;
 let downloadedMeta = new Map();
 
 let currentTrackIndex = -1;
 let activeView = "listen";
+let isSelectionMode = false;
+let batchQueue = [];
+let activeBatchWorkers = 0;
+let batchSucceededCount = 0;
+let batchFailedCount = 0;
+let batchCanceled = false;
 let isPlaying = false;
 let isTransitioningTrack = false;
 let isRestoringSeek = false;
@@ -407,6 +425,9 @@ function formatTrackSubMeta(filename, savedSeconds, totalSeconds, isCompleted) {
   if (activeDl) {
     return activeDl.percent != null ? `جارٍ التنزيل ${activeDl.percent}%` : "جارٍ التنزيل...";
   }
+  if (queuedDownloads.has(filename)) {
+    return "في قائمة انتظار التنزيل...";
+  }
 
   const progressText = formatProgressLabel(savedSeconds, totalSeconds, isCompleted);
   const meta = downloadedMeta.get(filename);
@@ -426,20 +447,28 @@ function updateTrackDownloadUI(index) {
   const isDownloaded = downloadedMeta.has(track.filename);
   const activeDl = activeDownloads.get(track.filename);
   const isDownloading = Boolean(activeDl);
+  const isQueued = !isDownloading && queuedDownloads.has(track.filename);
 
   row.classList.toggle("is-downloaded", isDownloaded);
   row.classList.toggle("is-downloading", isDownloading);
+  row.classList.toggle("is-queued", isQueued);
 
   const btn = row.querySelector("button[data-action='download']");
   if (btn) {
     btn.classList.toggle("is-downloaded", isDownloaded);
     btn.classList.toggle("is-downloading", isDownloading);
+    btn.classList.toggle("is-queued", isQueued);
     if (isDownloading) {
       const pctText = activeDl.percent != null ? `${activeDl.percent}%` : "...";
       btn.setAttribute("aria-label", `إلغاء تنزيل ${track.title} (${pctText})`);
       btn.title = "إلغاء التنزيل";
       const labelEl = btn.querySelector("[data-download-label]");
       if (labelEl) labelEl.textContent = pctText;
+    } else if (isQueued) {
+      btn.setAttribute("aria-label", `إزالة ${track.title} من قائمة التنزيل`);
+      btn.title = "في الانتظار — اضغط للإلغاء";
+      const labelEl = btn.querySelector("[data-download-label]");
+      if (labelEl) labelEl.textContent = "انتظار";
     } else if (isDownloaded) {
       btn.setAttribute("aria-label", `حذف ${track.title} من التنزيلات`);
       btn.title = "محفوظ دون إنترنت — اضغط للحذف";
@@ -623,9 +652,17 @@ function toggleLessonSummary(index) {
   }
 }
 
-function renderTracks() {
+function formatTrackCountArabic(count) {
+  if (count === 0) return "0 دروس";
+  if (count === 1) return "درس واحد";
+  if (count === 2) return "درسان";
+  if (count <= 10) return `${count} دروس`;
+  return `${count} درساً`;
+}
+
+function getVisibleTracks() {
   const query = search.value.trim().toLowerCase();
-  const visibleTracks = tracks
+  return tracks
     .map((track, index) => ({ ...track, index }))
     .filter(({ title, number, filename }) => {
       const summary = LESSON_SUMMARIES[filename];
@@ -633,10 +670,114 @@ function renderTracks() {
       if (!searchable.includes(query)) return false;
       if (activeView === "favorites") return favorites.has(filename);
       if (activeView === "downloads") {
-        return downloadedMeta.has(filename) || activeDownloads.has(filename);
+        return downloadedMeta.has(filename) || activeDownloads.has(filename) || queuedDownloads.has(filename);
       }
       return true;
     });
+}
+
+function updateBatchBarUI() {
+  const ongoingCount = activeDownloads.size + queuedDownloads.size;
+  const hasOngoing = ongoingCount > 0;
+  const visibleTracks = getVisibleTracks();
+
+  if (batchModeBtn) {
+    batchModeBtn.classList.toggle("is-active", isSelectionMode);
+    batchModeBtn.setAttribute("aria-expanded", String(isSelectionMode));
+  }
+  list?.classList.toggle("is-selection-mode", isSelectionMode);
+
+  if (!batchDownloadBar) return;
+  const shouldShowBar = isSelectionMode || hasOngoing;
+  batchDownloadBar.hidden = !shouldShowBar;
+  if (!shouldShowBar) return;
+
+  const selectedFilenames = [...selectedTracks];
+  const downloadableCount = selectedFilenames.filter(
+    (filename) => !downloadedMeta.has(filename) && !activeDownloads.has(filename) && !queuedDownloads.has(filename)
+  ).length;
+  const selectedDownloadedCount = selectedFilenames.filter((filename) => downloadedMeta.has(filename)).length;
+  const allVisibleSelected = visibleTracks.length > 0 && visibleTracks.every((track) => selectedTracks.has(track.filename));
+
+  if (batchSelectAllBtn) {
+    batchSelectAllBtn.hidden = !isSelectionMode || visibleTracks.length === 0;
+    batchSelectAllBtn.textContent = allVisibleSelected ? "إلغاء تحديد الكل" : "تحديد الكل";
+  }
+
+  if (batchDownloadBtn) {
+    batchDownloadBtn.hidden = !isSelectionMode;
+    batchDownloadBtn.disabled = downloadableCount === 0;
+  }
+  if (batchDownloadBtnLabel) {
+    batchDownloadBtnLabel.textContent = downloadableCount > 0 ? `تنزيل المحدد (${downloadableCount})` : "تنزيل المحدد";
+  }
+
+  if (batchDeleteBtn) {
+    batchDeleteBtn.hidden = !isSelectionMode || selectedDownloadedCount === 0;
+    batchDeleteBtn.textContent = `حذف المحدد (${selectedDownloadedCount})`;
+  }
+
+  if (batchCancelDownloadsBtn) {
+    batchCancelDownloadsBtn.hidden = !hasOngoing;
+  }
+
+  if (batchCloseBtn) {
+    batchCloseBtn.hidden = !isSelectionMode;
+  }
+
+  if (batchSelectionInfo) {
+    if (!isSelectionMode && hasOngoing) {
+      batchSelectionInfo.textContent = `جارٍ تنزيل ${formatTrackCountArabic(ongoingCount)} متبقية...`;
+    } else if (selectedTracks.size === 0) {
+      batchSelectionInfo.textContent = hasOngoing
+        ? `جارٍ تنزيل ${formatTrackCountArabic(ongoingCount)} · اختر دروساً إضافية`
+        : "اختر الدروس التي تريد تنزيلها أو اضغط تحديد الكل";
+    } else {
+      const baseText = `تم تحديد ${formatTrackCountArabic(selectedTracks.size)}`;
+      const parts = [baseText];
+      if (selectedDownloadedCount > 0) {
+        parts.push(`${selectedDownloadedCount} منزّل مسبقاً`);
+      }
+      if (hasOngoing) {
+        parts.push(`جارٍ تنزيل ${ongoingCount}`);
+      }
+      batchSelectionInfo.textContent = parts.join(" · ");
+    }
+  }
+}
+
+function toggleTrackSelection(index) {
+  const track = tracks[index];
+  if (!track) return;
+
+  const isSelected = !selectedTracks.has(track.filename);
+  if (isSelected) selectedTracks.add(track.filename);
+  else selectedTracks.delete(track.filename);
+
+  const row = list.querySelector(`.track-row[data-track-index="${index}"]`);
+  if (row) {
+    row.classList.toggle("is-selected", isSelected);
+    const selectBtn = row.querySelector("button[data-action='select']");
+    if (selectBtn) {
+      selectBtn.setAttribute("aria-checked", String(isSelected));
+    }
+  }
+  updateBatchBarUI();
+}
+
+function setSelectionMode(enabled) {
+  isSelectionMode = enabled;
+  if (!enabled) {
+    selectedTracks.clear();
+  }
+  renderTracks();
+}
+
+function renderTracks() {
+  const query = search.value.trim().toLowerCase();
+  const visibleTracks = getVisibleTracks();
+
+  list.classList.toggle("is-selection-mode", isSelectionMode);
 
   list.replaceChildren(
     ...visibleTracks.map((track) => {
@@ -651,39 +792,57 @@ function renderTracks() {
       const isDownloaded = downloadedMeta.has(track.filename);
       const activeDl = activeDownloads.get(track.filename);
       const isDownloading = Boolean(activeDl);
+      const isQueued = !isDownloading && queuedDownloads.has(track.filename);
+      const isSelected = isSelectionMode && selectedTracks.has(track.filename);
       const downloadPercentText = isDownloading
         ? activeDl.percent != null
           ? `${activeDl.percent}%`
           : "..."
-        : "";
+        : isQueued
+          ? "انتظار"
+          : "";
       const downloadAriaLabel = isDownloading
         ? `إلغاء تنزيل ${track.title} (${downloadPercentText})`
-        : isDownloaded
-          ? `حذف ${track.title} من التنزيلات`
-          : `تنزيل ${track.title} للاستماع دون إنترنت`;
+        : isQueued
+          ? `إزالة ${track.title} من قائمة التنزيل`
+          : isDownloaded
+            ? `حذف ${track.title} من التنزيلات`
+            : `تنزيل ${track.title} للاستماع دون إنترنت`;
       const downloadTitle = isDownloading
         ? "إلغاء التنزيل"
-        : isDownloaded
-          ? "محفوظ دون إنترنت — اضغط للحذف"
-          : "تنزيل للاستماع دون إنترنت";
+        : isQueued
+          ? "في الانتظار — اضغط للإلغاء"
+          : isDownloaded
+            ? "محفوظ دون إنترنت — اضغط للحذف"
+            : "تنزيل للاستماع دون إنترنت";
       const isExpanded = expandedTracks.has(track.filename);
       const trackIsPlaying = track.index === currentTrackIndex && isPlaying;
       const summaryId = `lesson-summary-${track.index}`;
 
-      row.className = `track-row${track.index === currentTrackIndex ? " current" : ""}${hasProgress ? " has-progress" : ""}${isCompleted ? " is-completed" : ""}${isDownloaded ? " is-downloaded" : ""}${isDownloading ? " is-downloading" : ""}${isExpanded ? " is-expanded" : ""}`;
+      row.className = `track-row${track.index === currentTrackIndex ? " current" : ""}${hasProgress ? " has-progress" : ""}${isCompleted ? " is-completed" : ""}${isDownloaded ? " is-downloaded" : ""}${isDownloading ? " is-downloading" : ""}${isQueued ? " is-queued" : ""}${isSelected ? " is-selected" : ""}${isExpanded ? " is-expanded" : ""}`;
       row.tabIndex = 0;
-      row.setAttribute("aria-label", `تشغيل ${track.title}`);
+      row.setAttribute("aria-label", isSelectionMode ? `تحديد ${track.title}` : `تشغيل ${track.title}`);
       row.dataset.trackIndex = String(track.index);
 
       row.innerHTML = `
-        <div class="track-dune-bg" aria-hidden="true">
-          <svg viewBox="0 0 240 80" preserveAspectRatio="none">
-            <path class="track-dune-shape" d="M74 0 C 52 16, 86 30, 62 50 C 44 65, 68 74, 56 80 L 240 80 L 240 0 Z" />
-            <path class="track-dune-ridge" d="M116 0 C 98 20, 134 36, 108 58 C 94 70, 114 76, 106 80 L 122 80 C 132 72, 112 64, 128 48 C 148 28, 118 14, 132 0 Z" />
-          </svg>
-        </div>
         <div class="track-row-main">
+          <div class="track-dune-bg" aria-hidden="true">
+            <svg viewBox="0 0 240 80" preserveAspectRatio="none">
+              <path class="track-dune-shape" d="M74 0 C 52 16, 86 30, 62 50 C 44 65, 68 74, 56 80 L 240 80 L 240 0 Z" />
+              <path class="track-dune-ridge" d="M116 0 C 98 20, 134 36, 108 58 C 94 70, 114 76, 106 80 L 122 80 C 132 72, 112 64, 128 48 C 148 28, 118 14, 132 0 Z" />
+            </svg>
+          </div>
           <div class="track-name-cell">
+            <button
+              class="row-select-btn"
+              type="button"
+              role="checkbox"
+              data-action="select"
+              aria-checked="${isSelected}"
+              aria-label="تحديد ${escapeHTML(track.title)}"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 13 4 4L19 7" /></svg>
+            </button>
             <div class="cover-art" aria-hidden="true"><span>${track.number}</span></div>
             <div class="track-title-group">
               <div class="track-title" dir="auto">${escapeHTML(track.title)}</div>
@@ -708,7 +867,7 @@ function renderTracks() {
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </button>
             <button
-              class="row-download${isDownloaded ? " is-downloaded" : ""}${isDownloading ? " is-downloading" : ""}"
+              class="row-download${isDownloaded ? " is-downloaded" : ""}${isDownloading ? " is-downloading" : ""}${isQueued ? " is-queued" : ""}"
               type="button"
               data-action="download"
               aria-label="${escapeHTML(downloadAriaLabel)}"
@@ -765,6 +924,7 @@ function renderTracks() {
   const trackTotalEl = document.querySelector("#track-total");
   if (trackTotalEl) trackTotalEl.textContent = String(visibleTracks.length).padStart(2, "0");
   updateNavCountsUI();
+  updateBatchBarUI();
 }
 
 function restorePendingPosition() {
@@ -842,49 +1002,32 @@ async function fetchAudioBlobWithProgress(filename, signal, onProgress) {
   return new Blob(chunks, { type: contentType });
 }
 
-async function downloadOrRemoveTrack(index) {
+async function downloadTrackByIndex(index, { silent = false } = {}) {
   const track = tracks[index];
-  if (!track) return;
+  if (!track) return false;
 
   if (!isIndexedDBSupported()) {
-    setMessage("هذا المتصفح لا يدعم حفظ الصوتيات محلياً.");
-    return;
+    if (!silent) setMessage("هذا المتصفح لا يدعم حفظ الصوتيات محلياً.");
+    return false;
   }
-
-  if (activeDownloads.has(track.filename)) {
-    activeDownloads.get(track.filename).controller.abort();
-    return;
-  }
-
-  if (downloadedMeta.has(track.filename)) {
-    try {
-      await deleteDownloadedAudio(track.filename);
-      downloadedMeta.delete(track.filename);
-      updateNavCountsUI();
-      if (activeView === "downloads") {
-        renderTracks();
-      } else {
-        updateTrackDownloadUI(index);
-      }
-      if (index === currentTrackIndex) {
-        playerCollection.textContent = "سلسلة السيرة النبوية الصوتية";
-      }
-      setMessage("تم حذف الدرس من التنزيلات.", 3000);
-    } catch {
-      setMessage("تعذر حذف الملف من التخزين المحلي.");
-    }
-    return;
-  }
-
   if (!navigator.onLine) {
-    setMessage("يلزم الاتصال بالإنترنت لتنزيل هذا الدرس.", 3500);
-    return;
+    if (!silent) setMessage("يلزم الاتصال بالإنترنت لتنزيل هذا الدرس.", 3500);
+    return false;
+  }
+  if (downloadedMeta.has(track.filename)) {
+    return true;
+  }
+  if (activeDownloads.has(track.filename)) {
+    return false;
   }
 
   const controller = new AbortController();
   activeDownloads.set(track.filename, { percent: 0, controller });
   if (activeView === "downloads") renderTracks();
-  else updateTrackDownloadUI(index);
+  else {
+    updateTrackDownloadUI(index);
+    updateBatchBarUI();
+  }
 
   try {
     const blob = await fetchAudioBlobWithProgress(track.filename, controller.signal, (percent) => {
@@ -900,24 +1043,220 @@ async function downloadOrRemoveTrack(index) {
     updateNavCountsUI();
 
     if (activeView === "downloads") renderTracks();
-    else updateTrackDownloadUI(index);
+    else {
+      updateTrackDownloadUI(index);
+      updateBatchBarUI();
+    }
 
     if (index === currentTrackIndex) {
       playerCollection.textContent = "محفوظ للاستماع دون إنترنت · سلسلة السيرة النبوية الصوتية";
     }
-    setMessage("تم حفظ الدرس للاستماع دون إنترنت.", 4000);
+    if (!silent) {
+      setMessage("تم حفظ الدرس للاستماع دون إنترنت.", 4000);
+    }
+    return true;
   } catch (error) {
     activeDownloads.delete(track.filename);
     if (activeView === "downloads") renderTracks();
-    else updateTrackDownloadUI(index);
-
-    if (error?.name === "AbortError") {
-      setMessage("تم إلغاء التنزيل.", 2500);
-    } else if (error?.name === "QuotaExceededError") {
-      setMessage("مساحة التخزين في المتصفح غير كافية لتنزيل هذا الدرس.");
-    } else {
-      setMessage("تعذر تنزيل الدرس. تحقّق من الاتصال وحاول مرة أخرى.");
+    else {
+      updateTrackDownloadUI(index);
+      updateBatchBarUI();
     }
+
+    if (!silent) {
+      if (error?.name === "AbortError") {
+        setMessage("تم إلغاء التنزيل.", 2500);
+      } else if (error?.name === "QuotaExceededError") {
+        setMessage("مساحة التخزين في المتصفح غير كافية لتنزيل هذا الدرس.");
+      } else {
+        setMessage("تعذر تنزيل الدرس. تحقّق من الاتصال وحاول مرة أخرى.");
+      }
+    } else if (error?.name === "QuotaExceededError") {
+      setMessage("مساحة التخزين في المتصفح غير كافية لإكمال تنزيل جميع الدروس.");
+    }
+    return false;
+  }
+}
+
+async function downloadOrRemoveTrack(index) {
+  const track = tracks[index];
+  if (!track) return;
+
+  if (!isIndexedDBSupported()) {
+    setMessage("هذا المتصفح لا يدعم حفظ الصوتيات محلياً.");
+    return;
+  }
+
+  if (activeDownloads.has(track.filename)) {
+    activeDownloads.get(track.filename).controller.abort();
+    return;
+  }
+
+  if (queuedDownloads.has(track.filename)) {
+    queuedDownloads.delete(track.filename);
+    batchQueue = batchQueue.filter((item) => item !== track.filename);
+    if (activeView === "downloads") renderTracks();
+    else {
+      updateTrackDownloadUI(index);
+      updateBatchBarUI();
+    }
+    setMessage("تمت إزالة الدرس من قائمة الانتظار.", 2500);
+    return;
+  }
+
+  if (downloadedMeta.has(track.filename)) {
+    try {
+      await deleteDownloadedAudio(track.filename);
+      downloadedMeta.delete(track.filename);
+      updateNavCountsUI();
+      if (activeView === "downloads") {
+        renderTracks();
+      } else {
+        updateTrackDownloadUI(index);
+        updateBatchBarUI();
+      }
+      if (index === currentTrackIndex) {
+        playerCollection.textContent = "سلسلة السيرة النبوية الصوتية";
+      }
+      setMessage("تم حذف الدرس من التنزيلات.", 3000);
+    } catch {
+      setMessage("تعذر حذف الملف من التخزين المحلي.");
+    }
+    return;
+  }
+
+  await downloadTrackByIndex(index, { silent: false });
+}
+
+async function runBatchWorker() {
+  activeBatchWorkers += 1;
+  try {
+    while (batchQueue.length > 0 && !batchCanceled) {
+      const filename = batchQueue.shift();
+      if (!filename) continue;
+      queuedDownloads.delete(filename);
+      const index = trackIndexByFilename.get(filename);
+      if (index === undefined) continue;
+
+      if (downloadedMeta.has(filename)) continue;
+      const ok = await downloadTrackByIndex(index, { silent: true });
+      if (ok) {
+        batchSucceededCount += 1;
+      } else if (!batchCanceled) {
+        batchFailedCount += 1;
+      }
+    }
+  } finally {
+    activeBatchWorkers -= 1;
+    if (activeBatchWorkers === 0) {
+      queuedDownloads.clear();
+      batchQueue = [];
+      if (activeView === "downloads") renderTracks();
+      else updateBatchBarUI();
+
+      if (batchCanceled) {
+        setMessage("تم إيقاف التنزيل المتعدد.", 3500);
+      } else if (batchSucceededCount > 0 && batchFailedCount === 0) {
+        setMessage(`تم حفظ ${formatTrackCountArabic(batchSucceededCount)} للاستماع دون إنترنت.`, 4500);
+      } else if (batchSucceededCount > 0 && batchFailedCount > 0) {
+        setMessage(`تم حفظ ${formatTrackCountArabic(batchSucceededCount)} وتعذر تنزيل ${batchFailedCount}.`, 5000);
+      } else if (batchFailedCount > 0) {
+        setMessage("تعذر تنزيل الدروس المحددة. تحقّق من الاتصال وحاول مرة أخرى.", 4500);
+      }
+    }
+  }
+}
+
+function startBatchDownloadSelected() {
+  if (!isIndexedDBSupported()) {
+    setMessage("هذا المتصفح لا يدعم حفظ الصوتيات محلياً.");
+    return;
+  }
+  if (!navigator.onLine) {
+    setMessage("يلزم الاتصال بالإنترنت لتنزيل الدروس.", 3500);
+    return;
+  }
+
+  const orderedSelected = tracks
+    .map((t) => t.filename)
+    .filter(
+      (filename) =>
+        selectedTracks.has(filename) &&
+        !downloadedMeta.has(filename) &&
+        !activeDownloads.has(filename) &&
+        !queuedDownloads.has(filename)
+    );
+
+  if (orderedSelected.length === 0) {
+    setMessage("كل الدروس المحددة منزّلة أو قيد التنزيل بالفعل.", 3000);
+    return;
+  }
+
+  if (activeBatchWorkers === 0 && activeDownloads.size === 0) {
+    batchSucceededCount = 0;
+    batchFailedCount = 0;
+    batchCanceled = false;
+  }
+
+  for (const filename of orderedSelected) {
+    queuedDownloads.add(filename);
+    batchQueue.push(filename);
+  }
+
+  isSelectionMode = false;
+  selectedTracks.clear();
+  renderTracks();
+
+  const workersNeeded = Math.min(BATCH_CONCURRENCY - activeBatchWorkers, batchQueue.length);
+  for (let i = 0; i < workersNeeded; i += 1) {
+    runBatchWorker();
+  }
+}
+
+function cancelAllDownloads() {
+  batchCanceled = true;
+  batchQueue = [];
+  const canceledQueued = [...queuedDownloads];
+  queuedDownloads.clear();
+
+  for (const filename of canceledQueued) {
+    const idx = trackIndexByFilename.get(filename);
+    if (idx !== undefined) updateTrackDownloadUI(idx);
+  }
+
+  for (const entry of activeDownloads.values()) {
+    entry.controller.abort();
+  }
+  updateBatchBarUI();
+  if (activeBatchWorkers === 0) {
+    setMessage("تم إيقاف التنزيل.", 3000);
+  }
+}
+
+async function deleteSelectedDownloads() {
+  const targets = [...selectedTracks].filter((filename) => downloadedMeta.has(filename));
+  if (targets.length === 0) return;
+
+  let removedCount = 0;
+  for (const filename of targets) {
+    try {
+      await deleteDownloadedAudio(filename);
+      downloadedMeta.delete(filename);
+      selectedTracks.delete(filename);
+      removedCount += 1;
+      const idx = trackIndexByFilename.get(filename);
+      if (idx === currentTrackIndex) {
+        playerCollection.textContent = "سلسلة السيرة النبوية الصوتية";
+      }
+    } catch {
+      // Ignore individual deletion failure and continue.
+    }
+  }
+
+  updateNavCountsUI();
+  renderTracks();
+  if (removedCount > 0) {
+    setMessage(`تم حذف ${formatTrackCountArabic(removedCount)} من التنزيلات.`, 3500);
   }
 }
 
@@ -1087,6 +1426,8 @@ function changeTrack(direction) {
 
 function showView(view) {
   activeView = view;
+  isSelectionMode = false;
+  selectedTracks.clear();
   listenNav?.classList.toggle("active", view === "listen");
   favoritesNav?.classList.toggle("active", view === "favorites");
   downloadsNav?.classList.toggle("active", view === "downloads");
@@ -1173,6 +1514,10 @@ list.addEventListener("click", (event) => {
   if (!row) return;
   const index = Number(row.dataset.trackIndex);
 
+  if (event.target.closest("button[data-action='select']")) {
+    toggleTrackSelection(index);
+    return;
+  }
   if (event.target.closest("button[data-action='summary']")) {
     toggleLessonSummary(index);
     return;
@@ -1197,6 +1542,10 @@ list.addEventListener("click", (event) => {
     else selectTrack(index, true);
     return;
   }
+  if (isSelectionMode) {
+    toggleTrackSelection(index);
+    return;
+  }
   selectTrack(index, true);
 });
 
@@ -1211,10 +1560,39 @@ list.addEventListener("keydown", (event) => {
   const row = event.target.closest(".track-row");
   if (!row) return;
   event.preventDefault();
-  selectTrack(Number(row.dataset.trackIndex), true);
+  const index = Number(row.dataset.trackIndex);
+  if (isSelectionMode) {
+    toggleTrackSelection(index);
+  } else {
+    selectTrack(index, true);
+  }
 });
 
 search.addEventListener("input", renderTracks);
+
+batchModeBtn?.addEventListener("click", () => {
+  setSelectionMode(!isSelectionMode);
+});
+batchCloseBtn?.addEventListener("click", () => {
+  setSelectionMode(false);
+});
+batchSelectAllBtn?.addEventListener("click", () => {
+  const visibleTracks = getVisibleTracks();
+  const allSelected = visibleTracks.length > 0 && visibleTracks.every((track) => selectedTracks.has(track.filename));
+  if (allSelected) {
+    for (const track of visibleTracks) {
+      selectedTracks.delete(track.filename);
+    }
+  } else {
+    for (const track of visibleTracks) {
+      selectedTracks.add(track.filename);
+    }
+  }
+  renderTracks();
+});
+batchDownloadBtn?.addEventListener("click", startBatchDownloadSelected);
+batchCancelDownloadsBtn?.addEventListener("click", cancelAllDownloads);
+batchDeleteBtn?.addEventListener("click", deleteSelectedDownloads);
 
 listenNav?.addEventListener("click", (event) => {
   event.preventDefault();
@@ -1338,6 +1716,10 @@ document.addEventListener("keydown", (event) => {
     installModal.hidden = true;
     return;
   }
+  if (event.key === "Escape" && isSelectionMode) {
+    setSelectionMode(false);
+    return;
+  }
   if (event.key === "/" && document.activeElement !== search && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
     search.focus();
@@ -1346,26 +1728,33 @@ document.addEventListener("keydown", (event) => {
 
 // PWA Service Worker, In-App Install Prompt, and Offline Interface Cache
 const SHELL_CACHE_NAME = "asseerah-app-shell";
+const APP_BASE_URL = (import.meta.env?.BASE_URL || "/").replace(/\/?$/, "/");
 
 async function warmOfflineShellCache() {
   if (!("caches" in window) || !navigator.onLine) return;
 
   const assetUrls = new Set([
-    "/",
-    "/index.html",
-    "/manifest.webmanifest",
-    "/styles.css",
-    "/app.js",
-    "/summaries.js",
-    "/audio-db.js",
+    APP_BASE_URL,
+    `${APP_BASE_URL}index.html`,
+    `${APP_BASE_URL}manifest.webmanifest`,
+    `${APP_BASE_URL}pwa-192x192.png`,
+    `${APP_BASE_URL}pwa-512x512.png`,
+    `${APP_BASE_URL}apple-touch-icon.png`,
+    `${APP_BASE_URL}favicon-32x32.png`,
   ]);
+  if (import.meta.env?.DEV) {
+    assetUrls.add(`${APP_BASE_URL}styles.css`);
+    assetUrls.add(`${APP_BASE_URL}app.js`);
+    assetUrls.add(`${APP_BASE_URL}summaries.js`);
+    assetUrls.add(`${APP_BASE_URL}audio-db.js`);
+  }
   document
     .querySelectorAll('link[rel="stylesheet"], link[rel="icon"], link[rel="apple-touch-icon"], link[rel="manifest"], script[type="module"][src]')
     .forEach((node) => {
       const rawUrl = node.getAttribute("href") || node.getAttribute("src");
       if (!rawUrl) return;
       try {
-        const resolved = new URL(rawUrl, window.location.origin);
+        const resolved = new URL(rawUrl, window.location.href);
         if (resolved.origin === window.location.origin) {
           assetUrls.add(resolved.pathname + resolved.search);
         }

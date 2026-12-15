@@ -6,16 +6,18 @@ import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const base = '/asseerah/';
+
   return {
-    base: "/asseerah/",
+    base,
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png'],
+        includeAssets: [],
         manifest: {
-          id: '/asseerah/',
+          id: base,
           lang: 'ar',
           dir: 'rtl',
           name: 'السيرة — استمع وتأمل',
@@ -24,23 +26,23 @@ export default defineConfig(() => {
           theme_color: '#140b06',
           background_color: '#140b06',
           display: 'standalone',
-          start_url: '/asseerah/',
-          scope: '/asseerah/',
+          start_url: base,
+          scope: base,
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: `${base}pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: `${base}pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: `${base}pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -53,7 +55,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,webmanifest}'],
           globIgnores: ['**/assets/aistudio/**'],
-          navigateFallback: '/index.html',
+          navigateFallback: `${base}index.html`,
           runtimeCaching: [
             {
               urlPattern: ({request, sameOrigin, url}) =>

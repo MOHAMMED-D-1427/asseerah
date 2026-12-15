@@ -114,7 +114,13 @@ button { color: inherit; }
 .time-reset-btn:focus-visible,
 .row-reset:focus-visible,
 .install-button:focus-visible,
-.install-modal-close:focus-visible {
+.install-modal-close:focus-visible,
+.batch-mode-button:focus-visible,
+.batch-primary-btn:focus-visible,
+.batch-secondary-btn:focus-visible,
+.batch-danger-btn:focus-visible,
+.batch-close-btn:focus-visible,
+.row-select-btn:focus-visible {
   outline: 2px solid var(--orange);
   outline-offset: 2px;
 }
@@ -296,6 +302,148 @@ h2 {
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
+.section-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.batch-mode-button {
+  display: inline-flex;
+  height: 42px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid rgba(223, 145, 72, 0.32);
+  border-radius: 12px;
+  background: rgba(43, 25, 14, 0.9);
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+.batch-mode-button:hover {
+  border-color: var(--orange);
+  background: rgba(223, 145, 72, 0.16);
+  color: #ffffff;
+}
+.batch-mode-button.is-active {
+  border-color: var(--orange);
+  background: rgba(223, 145, 72, 0.24);
+  color: #ffffff;
+}
+.batch-mode-button svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: var(--orange-bright);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.batch-download-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid rgba(223, 145, 72, 0.34);
+  border-radius: 16px;
+  background: rgba(36, 21, 12, 0.96);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.26);
+}
+.batch-download-bar[hidden] { display: none; }
+.batch-bar-start,
+.batch-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.batch-selection-info {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.batch-primary-btn,
+.batch-secondary-btn,
+.batch-danger-btn,
+.batch-close-btn {
+  display: inline-flex;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease;
+}
+.batch-primary-btn[hidden],
+.batch-secondary-btn[hidden],
+.batch-danger-btn[hidden],
+.batch-close-btn[hidden] { display: none; }
+.batch-primary-btn {
+  border: 1px solid var(--orange);
+  background: var(--orange);
+  color: #ffffff;
+}
+.batch-primary-btn:hover:not(:disabled) {
+  background: var(--orange-bright);
+  border-color: var(--orange-bright);
+}
+.batch-primary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.batch-primary-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.9;
+}
+.batch-secondary-btn {
+  border: 1px solid rgba(255, 245, 235, 0.16);
+  background: rgba(255, 245, 235, 0.05);
+  color: var(--text-soft);
+}
+.batch-secondary-btn:hover {
+  border-color: rgba(223, 145, 72, 0.55);
+  background: rgba(223, 145, 72, 0.14);
+  color: #ffffff;
+}
+.batch-danger-btn {
+  border: 1px solid rgba(235, 118, 92, 0.4);
+  background: rgba(235, 118, 92, 0.12);
+  color: #ffd3c9;
+}
+.batch-danger-btn:hover {
+  border-color: rgba(235, 118, 92, 0.75);
+  background: rgba(235, 118, 92, 0.24);
+  color: #ffffff;
+}
+.batch-close-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.batch-close-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
 .search-box {
   display: flex;
   width: 260px;
@@ -347,6 +495,7 @@ kbd {
 .track-row-main {
   position: relative;
   z-index: 1;
+  overflow: hidden;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 14px;
@@ -359,9 +508,10 @@ kbd {
 .track-dune-bg {
   position: absolute;
   top: 0;
-  left: 0;
   right: 42%;
-  height: 96px;
+  bottom: 0;
+  left: 0;
+  height: 100%;
   pointer-events: none;
   z-index: 0;
   opacity: 0.92;
@@ -387,6 +537,11 @@ kbd {
   box-shadow: 0 0 0 1px rgba(223, 145, 72, 0.25), 0 12px 26px rgba(0, 0, 0, 0.32);
 }
 .track-row.current .track-dune-shape { fill: #462a18; }
+.track-row.is-selected {
+  border-color: rgba(223, 145, 72, 0.72);
+  background: #362013;
+}
+.track-row.is-selected .track-dune-shape { fill: #4d2e1b; }
 .track-row:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
 
 .track-name-cell,
@@ -396,6 +551,47 @@ kbd {
 }
 
 .track-name-cell { display: flex; min-width: 0; align-items: center; gap: 16px; }
+.row-select-btn {
+  display: none;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  border: 1.5px solid rgba(255, 245, 235, 0.36);
+  border-radius: 8px;
+  background: rgba(18, 9, 4, 0.75);
+  color: #ffffff;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+}
+.row-select-btn:hover {
+  border-color: var(--orange);
+  background: rgba(223, 145, 72, 0.18);
+}
+.row-select-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.3;
+  opacity: 0;
+  transform: scale(0.75);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.track-list.is-selection-mode .row-select-btn {
+  display: grid;
+}
+.track-row.is-selected .row-select-btn {
+  border-color: var(--orange);
+  background: var(--orange);
+}
+.track-row.is-selected .row-select-btn svg {
+  opacity: 1;
+  transform: scale(1);
+}
 .track-title-group { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
 
 .cover-art {
@@ -435,7 +631,7 @@ kbd {
   align-items: center;
   gap: 8px;
 }
-.track-row:not(.has-progress):not(.is-completed):not(.is-downloaded):not(.is-downloading) .track-progress-row { display: none; }
+.track-row:not(.has-progress):not(.is-completed):not(.is-downloaded):not(.is-downloading):not(.is-queued) .track-progress-row { display: none; }
 .track-row:not(.has-progress):not(.is-completed) .row-reset { display: none; }
 
 .track-progress-meta {
@@ -726,7 +922,8 @@ kbd {
 }
 .row-download.is-downloaded .download-arrow-icon { display: none; }
 .row-download.is-downloaded .download-check-icon { display: block; }
-.row-download.is-downloading {
+.row-download.is-downloading,
+.row-download.is-queued {
   width: auto;
   min-width: 44px;
   padding: 0 9px;
@@ -735,7 +932,12 @@ kbd {
   background: rgba(223, 145, 72, 0.14);
   color: var(--orange-bright);
 }
-.row-download.is-downloading svg { display: none; }
+.row-download.is-queued {
+  border-style: dashed;
+  opacity: 0.9;
+}
+.row-download.is-downloading svg,
+.row-download.is-queued svg { display: none; }
 .download-percent-label {
   display: none;
   font-family: var(--font-body);
@@ -743,7 +945,8 @@ kbd {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.row-download.is-downloading .download-percent-label { display: inline; }
+.row-download.is-downloading .download-percent-label,
+.row-download.is-queued .download-percent-label { display: inline; }
 
 .empty-state { padding: 30px 0; color: var(--muted); text-align: center; font-size: 13px; }
 
@@ -1013,8 +1216,13 @@ input[type="range"]::-moz-range-thumb { width: 11px; height: 11px; border: 2px s
   .page-intro { min-height: 204px; }
   h1 { font-size: 38px; }
   .intro-art { left: -64px; right: auto; width: 200px; height: 150px; opacity: 0.42; }
-  .section-heading { align-items: flex-start; flex-direction: column; margin-bottom: 18px; }
-  .search-box { width: 100%; }
+  .section-heading { align-items: stretch; flex-direction: column; margin-bottom: 18px; }
+  .section-controls { width: 100%; flex-wrap: wrap; }
+  .batch-mode-button { height: 40px; }
+  .search-box { flex: 1 1 180px; width: auto; min-width: 0; }
+  .batch-download-bar { padding: 12px; }
+  .batch-bar-start, .batch-bar-actions { width: 100%; justify-content: space-between; }
+  .row-select-btn { width: 32px; height: 32px; }
   .track-row { border-radius: 16px; }
   .track-row-main {
     grid-template-columns: 1fr;
