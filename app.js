@@ -94,6 +94,13 @@ const installModalTitle = document.querySelector("#install-modal-title");
 const installModalDescription = document.querySelector("#install-modal-description");
 const installModalSteps = document.querySelector("#install-modal-steps");
 const installModalClose = document.querySelector("#install-modal-close");
+const quietCheckModal = document.querySelector("#quiet-check-modal");
+const quietModalActions = document.querySelector("#quiet-modal-actions");
+const quietConfirmBtn = document.querySelector("#quiet-confirm-btn");
+const quietCountdown = document.querySelector("#quiet-countdown");
+const quietExitBtn = document.querySelector("#quiet-exit-btn");
+const quietExitedState = document.querySelector("#quiet-exited-state");
+const quietReturnBtn = document.querySelector("#quiet-return-btn");
 const offlineBanner = document.querySelector("#offline-banner");
 const batchModeBtn = document.querySelector("#batch-mode-btn");
 const batchDownloadBar = document.querySelector("#batch-download-bar");
@@ -1723,6 +1730,9 @@ window.addEventListener("pagehide", commitCurrentTrackProgress);
 window.addEventListener("beforeunload", commitCurrentTrackProgress);
 
 document.addEventListener("keydown", (event) => {
+  if (quietCheckModal && !quietCheckModal.hidden) {
+    return;
+  }
   if (event.key === "Escape" && !installModal.hidden) {
     installModal.hidden = true;
     return;
@@ -1992,4 +2002,65 @@ async function initApp() {
   }
 }
 
+let quietTimerInterval = 0;
+
+function startQuietCheckModal() {
+  if (!quietCheckModal || !quietConfirmBtn || !quietCountdown) return;
+
+  window.clearInterval(quietTimerInterval);
+  quietCheckModal.hidden = false;
+  document.body.classList.add("is-quiet-modal-open");
+  if (quietModalActions) quietModalActions.hidden = false;
+  if (quietExitedState) quietExitedState.hidden = true;
+
+  let remainingSeconds = 5;
+  quietConfirmBtn.disabled = true;
+  quietConfirmBtn.setAttribute("aria-disabled", "true");
+  quietCountdown.hidden = false;
+  quietCountdown.textContent = `(${remainingSeconds} ث)`;
+
+  quietTimerInterval = window.setInterval(() => {
+    remainingSeconds -= 1;
+    if (remainingSeconds <= 0) {
+      window.clearInterval(quietTimerInterval);
+      quietTimerInterval = 0;
+      quietConfirmBtn.disabled = false;
+      quietConfirmBtn.removeAttribute("aria-disabled");
+      quietCountdown.hidden = true;
+      quietCountdown.textContent = "";
+      return;
+    }
+    quietCountdown.textContent = `(${remainingSeconds} ث)`;
+  }, 1000);
+}
+
+quietConfirmBtn?.addEventListener("click", () => {
+  if (quietConfirmBtn.disabled) return;
+  window.clearInterval(quietTimerInterval);
+  quietTimerInterval = 0;
+  if (quietCheckModal) quietCheckModal.hidden = true;
+  document.body.classList.remove("is-quiet-modal-open");
+});
+
+quietExitBtn?.addEventListener("click", () => {
+  window.clearInterval(quietTimerInterval);
+  quietTimerInterval = 0;
+  if (!audio.paused) {
+    audio.pause();
+    setPlaybackState(false);
+  }
+  window.close();
+  window.setTimeout(() => {
+    if (!window.closed && quietCheckModal && !quietCheckModal.hidden) {
+      if (quietModalActions) quietModalActions.hidden = true;
+      if (quietExitedState) quietExitedState.hidden = false;
+    }
+  }, 120);
+});
+
+quietReturnBtn?.addEventListener("click", () => {
+  startQuietCheckModal();
+});
+
+startQuietCheckModal();
 initApp();

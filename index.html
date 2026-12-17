@@ -94,7 +94,7 @@
 
         <section class="page-intro" aria-labelledby="page-title">
           <div class="intro-copy">
-            <h1 id="page-title">تعرَّف إلى سِيرَة الحبيب سيد الخَلق، محمد صلى الله عليه وسلم </h1>
+            <h1 id="page-title">تعرَّف إلى سِيرَة الحبيب سيد الخَلق، محمد ﷺ</h1>
             <p class="intro-description">
               ادخل في سكون الصحراء وتابع الكلمات<br class="desktop-break" />
               والقصص التي تبقى معك.
@@ -172,6 +172,37 @@
         <p id="install-modal-description">أضف السيرة إلى جهازك للوصول السريع والاستماع بوضع ملء الشاشة.</p>
         <ol class="install-steps" id="install-modal-steps"></ol>
         <button class="install-modal-close" id="install-modal-close" type="button">حسناً</button>
+      </div>
+    </div>
+
+    <div
+      class="quiet-modal-backdrop"
+      id="quiet-check-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="quiet-modal-title"
+      aria-describedby="quiet-modal-body"
+    >
+      <div class="quiet-modal">
+        <div class="quiet-modal-emblem" aria-hidden="true">
+          <img src="/pwa-192x192.png" alt="" />
+        </div>
+        <h3 id="quiet-modal-title">هل أنت في مكان هادئ؟</h3>
+        <div class="quiet-modal-body" id="quiet-modal-body">
+          <p>تأكد أنك في مكان و وقت مناسبين، فلا تستمع و أنت وسط الضجيج أو تقوم بعمل ما.</p>
+          <p>فالإستماع و الإنصات في هدوء و سكينة لسيرة الحبيب تُدْخِلُك في جَوْ السيرة و تُأَثِّر فيك إن شاءالله.</p>
+        </div>
+        <div class="quiet-modal-actions" id="quiet-modal-actions">
+          <button class="quiet-confirm-btn" id="quiet-confirm-btn" type="button" disabled aria-disabled="true">
+            <span>نعم</span>
+            <span class="quiet-countdown" id="quiet-countdown">(5 ث)</span>
+          </button>
+          <button class="quiet-exit-btn" id="quiet-exit-btn" type="button">مرة أخرى</button>
+        </div>
+        <div class="quiet-exited-state" id="quiet-exited-state" hidden>
+          <p class="quiet-exited-note">نلقاك في وقتٍ أكثر هدوءاً بإذن الله — يمكنك الآن إغلاق هذه الصفحة.</p>
+          <button class="quiet-exit-btn" id="quiet-return-btn" type="button">العودة إلى التطبيق</button>
+        </div>
       </div>
     </div>
 
