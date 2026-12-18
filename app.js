@@ -77,6 +77,8 @@ const playerTrackNumber = document.querySelector("#player-track-number");
 const playerTitle = document.querySelector("#player-title");
 const playerCollection = document.querySelector("#player-collection");
 const playerFavorite = document.querySelector("#player-favorite");
+const seekFeedback = document.querySelector("#seek-feedback");
+const seekFeedbackText = document.querySelector("#seek-feedback-text");
 const message = document.querySelector("#player-message");
 const volumeInput = document.querySelector("#volume");
 const listenNav = document.querySelector("#listen-nav");
@@ -1464,6 +1466,74 @@ function showView(view) {
   renderTracks();
 }
 
+let seekFeedbackTimer = 0;
+let seekFeedbackHideTimer = 0;
+let seekFeedbackAccumulated = 0;
+let seekFeedbackDirection = 0;
+
+function formatSeekFeedbackSeconds(totalSeconds) {
+  const absSeconds = Math.abs(totalSeconds);
+  return absSeconds === 10 ? "10 ثوانٍ" : `${absSeconds} ثانية`;
+}
+
+function showSeekFeedback(deltaSeconds) {
+  if (!seekFeedback || !seekFeedbackText) return;
+  const direction = deltaSeconds >= 0 ? 1 : -1;
+
+  if (seekFeedbackTimer && seekFeedbackDirection === direction) {
+    seekFeedbackAccumulated += Math.abs(deltaSeconds);
+  } else {
+    seekFeedbackAccumulated = Math.abs(deltaSeconds);
+  }
+  seekFeedbackDirection = direction;
+
+  window.clearTimeout(seekFeedbackTimer);
+  window.clearTimeout(seekFeedbackHideTimer);
+
+  seekFeedback.hidden = false;
+  seekFeedback.classList.remove("is-backward", "is-forward", "is-visible");
+  seekFeedback.classList.add(direction > 0 ? "is-forward" : "is-backward");
+  seekFeedbackText.textContent = formatSeekFeedbackSeconds(seekFeedbackAccumulated);
+
+  void seekFeedback.offsetWidth;
+  seekFeedback.classList.add("is-visible");
+
+  seekFeedbackTimer = window.setTimeout(() => {
+    seekFeedbackTimer = 0;
+    seekFeedbackAccumulated = 0;
+    seekFeedback.classList.remove("is-visible");
+    seekFeedbackHideTimer = window.setTimeout(() => {
+      if (!seekFeedback.classList.contains("is-visible")) {
+        seekFeedback.hidden = true;
+      }
+    }, 180);
+  }, 950);
+}
+
+function skipBySeconds(deltaSeconds) {
+  if (currentTrackIndex < 0) return;
+  const track = tracks[currentTrackIndex];
+  if (!track) return;
+
+  const hasLoadedDuration = Number.isFinite(audio.duration) && audio.duration > 0;
+  const totalDuration = hasLoadedDuration ? audio.duration : getTrackDuration(track.filename);
+  const currentPos = audio.readyState >= 1 ? audio.currentTime : (pendingRestoreTime ?? getTrackProgress(track.filename));
+  const maxTime = totalDuration > 0 ? totalDuration : Number.MAX_SAFE_INTEGER;
+  const nextTime = Math.min(maxTime, Math.max(0, currentPos + deltaSeconds));
+
+  if (audio.readyState >= 1) {
+    pendingRestoreTime = null;
+    audio.currentTime = nextTime;
+  } else {
+    pendingRestoreTime = nextTime;
+  }
+
+  updateTimelineUI(nextTime, totalDuration);
+  saveTrackProgress(track.filename, nextTime);
+  updateTrackRowProgressUI(currentTrackIndex);
+  showSeekFeedback(deltaSeconds);
+}
+
 function seekFromWaveformClientX(clientX) {
   if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
   const rect = waveform.getBoundingClientRect();
@@ -1627,6 +1697,8 @@ downloadsNav?.addEventListener("click", (event) => {
 
 playButton?.addEventListener("click", togglePlayback);
 document.querySelector("#previous")?.addEventListener("click", () => changeTrack(-1));
+document.querySelector("#rewind-10")?.addEventListener("click", () => skipBySeconds(-10));
+document.querySelector("#forward-10")?.addEventListener("click", () => skipBySeconds(10));
 document.querySelector("#next")?.addEventListener("click", () => changeTrack(1));
 playerFavorite?.addEventListener("click", () => {
   if (currentTrackIndex >= 0) toggleFavorite(currentTrackIndex);
