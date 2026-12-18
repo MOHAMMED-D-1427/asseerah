@@ -96,6 +96,17 @@ const installModalTitle = document.querySelector("#install-modal-title");
 const installModalDescription = document.querySelector("#install-modal-description");
 const installModalSteps = document.querySelector("#install-modal-steps");
 const installModalClose = document.querySelector("#install-modal-close");
+const shareAppBtn = document.querySelector("#share-app-btn");
+const shareModal = document.querySelector("#share-modal");
+const shareModalX = document.querySelector("#share-modal-x");
+const shareModalClose = document.querySelector("#share-modal-close");
+const shareLinkInput = document.querySelector("#share-link-input");
+const shareCopyBtn = document.querySelector("#share-copy-btn");
+const shareCopyLabel = document.querySelector("#share-copy-label");
+const shareWhatsappLink = document.querySelector("#share-whatsapp-link");
+const shareTelegramLink = document.querySelector("#share-telegram-link");
+const shareCopyMessageBtn = document.querySelector("#share-copy-message-btn");
+const shareCopyMessageLabel = document.querySelector("#share-copy-message-label");
 const quietCheckModal = document.querySelector("#quiet-check-modal");
 const quietModalActions = document.querySelector("#quiet-modal-actions");
 const quietConfirmBtn = document.querySelector("#quiet-confirm-btn");
@@ -1805,6 +1816,10 @@ document.addEventListener("keydown", (event) => {
   if (quietCheckModal && !quietCheckModal.hidden) {
     return;
   }
+  if (event.key === "Escape" && shareModal && !shareModal.hidden) {
+    closeShareModal();
+    return;
+  }
   if (event.key === "Escape" && !installModal.hidden) {
     installModal.hidden = true;
     return;
@@ -2020,6 +2035,133 @@ installModal.addEventListener("click", (event) => {
   if (event.target === installModal) {
     installModal.hidden = true;
   }
+});
+
+let shareCopyFeedbackTimer = 0;
+let shareMessageFeedbackTimer = 0;
+
+function getSharePayload() {
+  const url = "https://mohammed-d-1427.github.io/asseerah/";
+  const title = "السيرة — استمع وتأمل";
+  const text = "استمع إلى سلسلة السيرة النبوية الصوتية في هدوء وسكينة مع ملخصات الدروس وإمكانية التحميل دون إنترنت:";
+  return { title, text, url };
+}
+
+async function copyTextToClipboard(value) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch {
+      // Fall back to execCommand below when clipboard API is blocked.
+    }
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch {
+    copied = false;
+  }
+  textarea.remove();
+  return copied;
+}
+
+function resetShareCopyFeedback() {
+  window.clearTimeout(shareCopyFeedbackTimer);
+  window.clearTimeout(shareMessageFeedbackTimer);
+  shareCopyBtn?.classList.remove("is-copied");
+  if (shareCopyLabel) shareCopyLabel.textContent = "نسخ الرابط";
+  shareCopyMessageBtn?.classList.remove("is-copied");
+  if (shareCopyMessageLabel) shareCopyMessageLabel.textContent = "نسخ مع رسالة";
+}
+
+function openShareModal() {
+  if (!shareModal) return;
+  const { text, url } = getSharePayload();
+  const fullMessage = `${text}\n${url}`;
+  if (shareLinkInput) {
+    shareLinkInput.value = url;
+  }
+  if (shareWhatsappLink) {
+    shareWhatsappLink.href = `https://wa.me/?text=${encodeURIComponent(fullMessage)}`;
+  }
+  if (shareTelegramLink) {
+    shareTelegramLink.href = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+  }
+  resetShareCopyFeedback();
+  shareModal.hidden = false;
+}
+
+function closeShareModal() {
+  if (!shareModal) return;
+  shareModal.hidden = true;
+}
+
+async function handleShareApp() {
+  const payload = getSharePayload();
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share(payload);
+      setMessage("شكراً لمشاركتك تطبيق السيرة.", 3500);
+      return;
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        return;
+      }
+      // Fall back to the custom share modal if Web Share is unavailable or blocked.
+    }
+  }
+  openShareModal();
+}
+
+shareAppBtn?.addEventListener("click", handleShareApp);
+shareModalX?.addEventListener("click", closeShareModal);
+shareModalClose?.addEventListener("click", closeShareModal);
+shareModal?.addEventListener("click", (event) => {
+  if (event.target === shareModal) {
+    closeShareModal();
+  }
+});
+
+shareCopyBtn?.addEventListener("click", async () => {
+  const { url } = getSharePayload();
+  const copied = await copyTextToClipboard(url);
+  if (!copied) {
+    shareLinkInput?.focus();
+    shareLinkInput?.select();
+    setMessage("حدّد الرابط وانسخه يدوياً.", 3500);
+    return;
+  }
+  window.clearTimeout(shareCopyFeedbackTimer);
+  shareCopyBtn.classList.add("is-copied");
+  if (shareCopyLabel) shareCopyLabel.textContent = "تم النسخ ✓";
+  shareCopyFeedbackTimer = window.setTimeout(() => {
+    shareCopyBtn.classList.remove("is-copied");
+    if (shareCopyLabel) shareCopyLabel.textContent = "نسخ الرابط";
+  }, 2400);
+});
+
+shareCopyMessageBtn?.addEventListener("click", async () => {
+  const { text, url } = getSharePayload();
+  const copied = await copyTextToClipboard(`${text}\n${url}`);
+  if (!copied) {
+    setMessage("تعذر النسخ التلقائي، يمكنك نسخ الرابط من الأعلى.", 3500);
+    return;
+  }
+  window.clearTimeout(shareMessageFeedbackTimer);
+  shareCopyMessageBtn.classList.add("is-copied");
+  if (shareCopyMessageLabel) shareCopyMessageLabel.textContent = "تم نسخ الرسالة ✓";
+  shareMessageFeedbackTimer = window.setTimeout(() => {
+    shareCopyMessageBtn.classList.remove("is-copied");
+    if (shareCopyMessageLabel) shareCopyMessageLabel.textContent = "نسخ مع رسالة";
+  }, 2400);
 });
 
 function updateOfflineBannerOffset() {
